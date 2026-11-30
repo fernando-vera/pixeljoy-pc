@@ -180,7 +180,9 @@
       padding: 6px 8px; background: rgba(18, 22, 32, 0.96); touch-action: manipulation;
       border-top: 1px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch;
     }
-    .pd-dock button { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; flex: 0 0 auto; }
+    .pd-dock button { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; flex: 0 0 auto; justify-content: center; }
+    #pdZoomResetBtn { min-width: 44px; font-variant-numeric: tabular-nums; }
+    #pdFrameLbl { display: inline-block; min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
     .pd-color-dot {
       width: 26px; height: 26px; border-radius: 999px; border: 2px solid #fff;
       padding: 0; flex: 0 0 auto; cursor: pointer;
@@ -743,6 +745,7 @@
       { hex: "#000000", name: "Black (LED Off)" },
       { hex: "#ffffff", name: "White" },
       { hex: "#808080", name: "Gray" },
+      { hex: "#f5deb3", name: "Sand / Beige" },
       { hex: "#8b4513", name: "Brown" },
       { hex: "#ff2400", name: "Red" },
       { hex: "#ff5349", name: "Red-Orange" },
