@@ -1,17 +1,28 @@
-"""Local PC web controller for PixelJoy BLE LED matrix panels (e.g., P0AE_64*16)."""
+"""Local PC web studio for PixelJoy BLE LED matrix panels (e.g., P0AE_64*16)."""
 
 from __future__ import annotations
 
+import json
 import threading
 import webbrowser
 
 from flask import Flask, jsonify, render_template, request
-import json
 
 from controller import BleController, parse_hex_color
+from presets import PresetEffectFactory
+from runners import ScenePlayer, TimerRunner
 
 app = Flask(__name__)
 ble = BleController()
+timer_runner = TimerRunner(ble)
+scene_player = ScenePlayer(ble)
+
+
+def _stop_background_shows() -> None:
+    if timer_runner.running:
+        timer_runner.pause()
+    if scene_player.playing:
+        scene_player.stop()
 
 
 def api_error(exc: Exception, code: int = 400):
@@ -25,7 +36,14 @@ def index():
 
 @app.get("/api/status")
 def api_status():
-    return jsonify({"ok": True, **ble.status()})
+    return jsonify(
+        {
+            "ok": True,
+            **ble.status(),
+            "timer": timer_runner.status(),
+            "scene": scene_player.status(),
+        }
+    )
 
 
 @app.post("/api/scan")
@@ -54,6 +72,7 @@ def api_connect():
 
 @app.post("/api/disconnect")
 def api_disconnect():
+    _stop_background_shows()
     try:
         ble.disconnect()
         return jsonify({"ok": True})
@@ -112,6 +131,7 @@ def api_preview_text():
 
 @app.post("/api/text")
 def api_text():
+    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     text = str(body.get("text", ""))
     color = parse_hex_color(body.get("color", "#00ff88"))
@@ -138,6 +158,7 @@ def api_text():
 
 @app.post("/api/clock")
 def api_clock():
+    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     style = int(body.get("style", 0))
     h24 = bool(body.get("h24", True))
@@ -152,6 +173,7 @@ def api_clock():
 
 @app.post("/api/pixels")
 def api_pixels():
+    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     grid = body.get("grid")
     if not isinstance(grid, list):
@@ -163,8 +185,25 @@ def api_pixels():
         return api_error(exc)
 
 
+@app.post("/api/animation")
+def api_animation():
+    _stop_background_shows()
+    body = request.get_json(silent=True) or {}
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames:
+        return api_error(ValueError("Missing animation frames"))
+    speed = int(body.get("speed", 50))
+    bounce = bool(body.get("bounce", False))
+    try:
+        ble.show_animation(frames, speed=speed, bounce=bounce)
+        return jsonify({"ok": True, "frames": len(frames)})
+    except Exception as exc:
+        return api_error(exc)
+
+
 @app.post("/api/image")
 def api_image():
+    _stop_background_shows()
     if "file" not in request.files:
         return api_error(ValueError("Missing image file"))
     f = request.files["file"]
@@ -178,6 +217,7 @@ def api_image():
 
 @app.post("/api/image-pan")
 def api_image_pan():
+    _stop_background_shows()
     if "file" not in request.files:
         return api_error(ValueError("Missing image file"))
     f = request.files["file"]
@@ -195,8 +235,106 @@ def api_image_pan():
         return api_error(exc)
 
 
+# --- Preset Animations ---
+
+
+@app.get("/api/presets")
+def api_list_presets():
+    return jsonify({"ok": True, "presets": PresetEffectFactory.list_presets()})
+
+
+@app.post("/api/preview/preset")
+def api_preview_preset():
+    body = request.get_json(silent=True) or {}
+    preset_id = str(body.get("preset_id", "matrix"))
+    speed = int(body.get("speed", 50))
+    try:
+        lw, lh = ble.logical_size()
+        fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
+        return jsonify({"ok": True, **fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/preset")
+def api_send_preset():
+    _stop_background_shows()
+    body = request.get_json(silent=True) or {}
+    preset_id = str(body.get("preset_id", "matrix"))
+    speed = int(body.get("speed", 50))
+    try:
+        lw, lh = ble.logical_size()
+        fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
+        ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
+        return jsonify({"ok": True, "preset_id": preset_id})
+    except Exception as exc:
+        return api_error(exc)
+
+
+# --- Timer & Stopwatch ---
+
+
+@app.get("/api/timer/status")
+def api_timer_status():
+    return jsonify({"ok": True, **timer_runner.status(), **timer_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/timer/start")
+def api_timer_start():
+    if scene_player.playing:
+        scene_player.stop()
+    body = request.get_json(silent=True) or {}
+    mode = str(body.get("mode", "countdown"))
+    seconds = body.get("seconds")
+    color = str(body.get("color", "#38bdf8"))
+    st = timer_runner.start(mode=mode, seconds=int(seconds) if seconds is not None else None, color=color)
+    return jsonify({"ok": True, **st, **timer_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/timer/pause")
+def api_timer_pause():
+    st = timer_runner.pause()
+    return jsonify({"ok": True, **st})
+
+
+@app.post("/api/timer/reset")
+def api_timer_reset():
+    body = request.get_json(silent=True) or {}
+    seconds = body.get("seconds")
+    st = timer_runner.reset(seconds=int(seconds) if seconds is not None else None)
+    return jsonify({"ok": True, **st, **timer_runner.render_current_frame().to_preview_payload()})
+
+
+# --- Scene Playlist Sequencer ---
+
+
+@app.get("/api/scene/status")
+def api_scene_status():
+    return jsonify({"ok": True, **scene_player.status()})
+
+
+@app.post("/api/scene/play")
+def api_scene_play():
+    if timer_runner.running:
+        timer_runner.pause()
+    body = request.get_json(silent=True) or {}
+    items = body.get("items") or []
+    loop = bool(body.get("loop", True))
+    try:
+        st = scene_player.play(items, loop=loop)
+        return jsonify({"ok": True, **st})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/scene/stop")
+def api_scene_stop():
+    st = scene_player.stop()
+    return jsonify({"ok": True, **st})
+
+
 if __name__ == "__main__":
     url = "http://127.0.0.1:5055"
-    print(f"PixelJoy PC Controller running at {url}")
+    print(f"PixelJoy Studio running at {url}")
     threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     app.run(host="127.0.0.1", port=5055, debug=False, use_reloader=False)

@@ -3,240 +3,396 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PixelJoy PC Controller</title>
+  <title>PixelJoy Studio</title>
   <style>
     :root {
-      --bg: #0f1117;
-      --panel: #181c26;
-      --border: #2a3142;
+      --bg: #0c0f15;
+      --panel: #151923;
+      --panel2: #1c2230;
+      --border: #2a3346;
       --text: #e6ebf5;
       --muted: #93a0b8;
       --accent: #38bdf8;
       --ok: #22c55e;
+      --warn: #f59e0b;
       --err: #ef4444;
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; padding: 20px;
+      margin: 0; padding: 16px;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       background: var(--bg); color: var(--text);
     }
-    .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
-    header {
+    .wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 14px; }
+    .topbar {
       display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: wrap; gap: 12px;
+      flex-wrap: wrap; gap: 10px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px 16px;
     }
-    h1 { margin: 0; font-size: 1.35rem; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: -0.01em; }
     .badge {
-      padding: 6px 12px; border-radius: 999px; font-size: 0.85rem;
-      border: 1px solid var(--border); background: var(--panel);
+      padding: 4px 10px; border-radius: 999px; font-size: 0.78rem;
+      border: 1px solid var(--border); background: var(--bg); color: var(--muted);
     }
-    .badge.ok { border-color: var(--ok); color: #86efac; }
+    .badge.ok { border-color: var(--ok); color: #86efac; background: rgba(34,197,94,0.1); }
     .card {
       background: var(--panel); border: 1px solid var(--border);
-      border-radius: 12px; padding: 16px;
+      border-radius: 12px; padding: 14px 16px;
     }
-    .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); }
-    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-    label { font-size: 0.85rem; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+    .card h2 { margin: 0 0 10px; font-size: 0.95rem; color: var(--accent); display: flex; align-items: center; justify-content: space-between; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+    label { font-size: 0.82rem; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
     input[type="text"], input[type="number"], select {
-      background: #0d1017; color: var(--text); border: 1px solid var(--border);
-      border-radius: 8px; padding: 8px 10px; font-size: 0.9rem;
+      background: #0b0e14; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 9px; font-size: 0.85rem;
     }
     input[type="text"].wide { flex: 1; min-width: 180px; }
     button {
       background: #2563eb; color: #fff; border: none; border-radius: 8px;
-      padding: 8px 14px; font-size: 0.9rem; cursor: pointer; font-weight: 600;
+      padding: 6px 12px; font-size: 0.83rem; cursor: pointer; font-weight: 600;
     }
-    button:hover { filter: brightness(1.1); }
-    button.secondary { background: #2a3142; }
-    button.secondary.active { background: #0284c7; }
+    button:hover { filter: brightness(1.12); }
+    button.secondary { background: #262e40; color: var(--text); }
+    button.secondary.active { background: #0284c7; color: #fff; }
+    button.success { background: #15803d; }
     button.danger { background: #b91c1c; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    .device-list { margin-top: 10px; display: grid; gap: 8px; }
-    .device-item {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 10px 12px; border-radius: 8px; background: #10131b; border: 1px solid var(--border);
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tabs {
+      display: flex; gap: 6px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
     }
-    .device-meta { font-size: 0.82rem; color: var(--muted); }
+    .tab-btn {
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+      padding: 8px 14px; border-radius: 8px; font-size: 0.86rem; font-weight: 600;
+    }
+    .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: grid; gap: 14px; }
     .matrix-wrap {
-      overflow: auto; padding: 10px; background: #07080c;
+      overflow: auto; padding: 10px; background: #06070a;
       border-radius: 10px; border: 1px solid var(--border);
     }
-    canvas#matrix {
-      display: block; image-rendering: pixelated; cursor: crosshair;
-      border: 1px solid #222;
+    canvas#matrix { display: block; image-rendering: pixelated; cursor: crosshair; border: 1px solid #222; }
+    .swatches { display: inline-flex; gap: 4px; align-items: center; }
+    .swatch {
+      width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25);
+      cursor: pointer; padding: 0;
     }
-    .crop-area {
-      display: none; margin-top: 14px; gap: 16px; flex-wrap: wrap; align-items: flex-start;
+    .timeline {
+      display: flex; gap: 8px; overflow-x: auto; padding: 8px;
+      background: #0b0e14; border: 1px solid var(--border); border-radius: 8px;
     }
+    .frame-thumb {
+      flex: 0 0 auto; padding: 5px; border-radius: 8px;
+      border: 2px solid var(--border); background: var(--panel2);
+      cursor: pointer; text-align: center;
+    }
+    .frame-thumb.active { border-color: var(--accent); background: #162638; }
+    .frame-thumb canvas { display: block; image-rendering: pixelated; background: #000; border-radius: 3px; }
+    .frame-thumb span { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+    .preset-card {
+      background: var(--panel2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px; cursor: pointer; display: grid; gap: 6px;
+    }
+    .preset-card:hover { border-color: var(--accent); }
+    .preset-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .preset-card strong { font-size: 0.88rem; }
+    .preset-card small { font-size: 0.76rem; color: var(--muted); }
+    .scene-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      padding: 10px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border);
+    }
+    .scene-item.playing { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
+    .pill {
+      font-size: 0.72rem; padding: 2px 7px; border-radius: 999px;
+      background: rgba(56,189,248,0.15); color: var(--accent); font-weight: 600; text-transform: uppercase;
+    }
+    .device-list { margin-top: 8px; display: grid; gap: 6px; }
+    .device-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; background: #0e1118; border: 1px solid var(--border);
+    }
+    .crop-area { display: none; margin-top: 12px; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
     .crop-area.visible { display: flex; }
-    .crop-box-wrap {
-      background: #07080c; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
-    }
-    canvas#cropSource {
-      display: block; cursor: grab; max-width: 100%; border: 1px solid #222;
-    }
+    .crop-box-wrap { background: #06070a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+    canvas#cropSource { display: block; cursor: grab; max-width: 100%; border: 1px solid #222; }
     canvas#cropSource:active { cursor: grabbing; }
-    canvas#cropPreview {
-      display: block; image-rendering: pixelated; border: 1px solid #333; background: #000;
-    }
-    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+    canvas#cropPreview { display: block; image-rendering: pixelated; border: 1px solid #333; background: #000; }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
     #log {
-      font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
-      background: #0b0d13; border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px; max-height: 150px; overflow-y: auto; white-space: pre-wrap;
-      color: var(--muted);
+      font-family: ui-monospace, Consolas, monospace; font-size: 0.76rem;
+      background: #090b10; border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; max-height: 110px; overflow-y: auto; white-space: pre-wrap; color: var(--muted);
     }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header>
-      <h1>PixelJoy PC Controller</h1>
-      <div id="statusBadge" class="badge">Disconnected</div>
-    </header>
-
-    <div class="card">
-      <h2>1. Bluetooth Connection</h2>
+    <!-- Persistent Top Utility Bar -->
+    <div class="topbar">
+      <div class="brand">
+        <h1>PixelJoy Studio</h1>
+        <span id="statusBadge" class="badge">Disconnected</span>
+      </div>
       <div class="row">
         <button id="scanBtn" onclick="scanDevices()">Scan BLE</button>
         <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled>Disconnect</button>
-        <label><input type="checkbox" id="showAll"> Show all BLE devices</label>
-      </div>
-      <div id="devices" class="device-list"></div>
-    </div>
-
-    <div class="card">
-      <h2>Live LED Simulator (<span id="simDims">64×16</span>) <span id="simLabel" style="color:var(--muted); font-weight:400; font-size:0.85rem;">— Ready</span></h2>
-      <div class="matrix-wrap" style="display:flex; justify-content:center;">
-        <canvas id="simCanvas" style="display:block; image-rendering:pixelated;"></canvas>
-      </div>
-    </div>
-
-    <div class="grid2">
-      <div class="card">
-        <h2>2. Power, Brightness &amp; Orientation</h2>
-        <div class="row" style="margin-bottom: 12px;">
-          <button onclick="setPower(true)">Power ON</button>
-          <button class="danger" onclick="setPower(false)">Power OFF</button>
-        </div>
-        <div class="row" style="margin-bottom: 12px;">
-          <label>Brightness: <span id="brightVal">70</span>%</label>
-          <input id="brightness" type="range" min="1" max="100" value="70"
+        <button class="success" onclick="setPower(true)">ON</button>
+        <button class="danger" onclick="setPower(false)">OFF</button>
+        <label>Bright <span id="brightVal">70</span>%
+          <input id="brightness" type="range" min="1" max="100" value="70" style="width:76px;"
                  oninput="document.getElementById('brightVal').textContent=this.value"
-                 onchange="setBrightness(this.value)" style="flex:1;" />
-        </div>
-        <div class="row">
-          <label>Up Orientation:</label>
+                 onchange="setBrightness(this.value)" />
+        </label>
+        <div class="row" style="gap:4px;">
           <button class="secondary orient-btn active" data-deg="0" onclick="setOrientation(0)">0°</button>
           <button class="secondary orient-btn" data-deg="90" onclick="setOrientation(90)">90°</button>
           <button class="secondary orient-btn" data-deg="180" onclick="setOrientation(180)">180°</button>
           <button class="secondary orient-btn" data-deg="270" onclick="setOrientation(270)">270°</button>
         </div>
       </div>
+    </div>
 
+    <!-- Collapsible BLE Scan Results -->
+    <div id="scanDrawer" class="card" style="display:none;">
+      <h2>Bluetooth Devices <label><input type="checkbox" id="showAll"> Show all BLE</label></h2>
+      <div id="devices" class="device-list"></div>
+    </div>
+
+    <!-- Persistent Global Live LED Simulator -->
+    <div class="card">
+      <h2>
+        <span>Live LED Simulator (<span id="simDims">64×16</span>) <span id="simLabel" style="color:var(--muted); font-weight:400;">— Ready</span></span>
+        <span id="sceneBadge" class="badge" style="display:none;">Scene Playing</span>
+      </h2>
+      <div class="matrix-wrap" style="display:flex; justify-content:center;">
+        <canvas id="simCanvas" style="display:block; image-rendering:pixelated;"></canvas>
+      </div>
+    </div>
+
+    <!-- Studio Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('text', this)">1. Text</button>
+      <button class="tab-btn" onclick="switchTab('draw', this)">2. Draw &amp; Animate</button>
+      <button class="tab-btn" onclick="switchTab('photo', this)">3. Photo &amp; Pan GIF</button>
+      <button class="tab-btn" onclick="switchTab('presets', this)">4. Presets, Clock &amp; Timer</button>
+      <button class="tab-btn" onclick="switchTab('scenes', this)">5. Scenes (<span id="sceneCount">0</span>)</button>
+    </div>
+
+    <!-- TAB 1: TEXT -->
+    <div id="tab-text" class="tab-pane active">
       <div class="card">
-        <h2>3. Clock Mode</h2>
+        <h2>Text &amp; Effects</h2>
         <div class="row">
-          <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:65px;" oninput="previewClock()"></label>
-          <label><input id="clock24" type="checkbox" checked onchange="previewClock()"> 24h</label>
-          <label><input id="clockDate" type="checkbox" onchange="previewClock()"> Date</label>
-          <label>Color <input id="clockColor" type="color" value="#38bdf8" oninput="previewClock()"></label>
-          <button onclick="previewClock()">Preview</button>
-          <button onclick="sendClock()">Show Clock</button>
+          <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." oninput="scheduleTextPreview()" />
+          <label>Color <input id="textColor" type="color" value="#00ff88" oninput="scheduleTextPreview()"></label>
+          <label><input id="useBg" type="checkbox" onchange="scheduleTextPreview()"> BG <input id="bgColor" type="color" value="#000000" oninput="scheduleTextPreview()"></label>
+          <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:58px;" oninput="scheduleTextPreview()"></label>
+          <label><input id="textAutoFit" type="checkbox" checked onchange="scheduleTextPreview()"> Auto-fit</label>
+          <label>Mode
+            <select id="textMode" onchange="scheduleTextPreview()">
+              <option value="0">Static</option>
+              <option value="1" selected>Scroll Left</option>
+              <option value="2">Scroll Right</option>
+              <option value="3">Scroll Up</option>
+              <option value="4">Scroll Down</option>
+              <option value="5">Snow / Flicker</option>
+            </select>
+          </label>
+          <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:62px;" oninput="scheduleTextPreview()"></label>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <button class="secondary" onclick="scheduleTextPreview(0)">Preview</button>
+          <button onclick="sendText()">Send to Panel</button>
+          <button class="success" onclick="addTextToScene()">+ Add to Scene</button>
         </div>
       </div>
     </div>
 
-    <div class="card">
-      <h2>4. Send Text</h2>
-      <div class="row">
-        <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." oninput="scheduleTextPreview()" />
-        <label>Color <input id="textColor" type="color" value="#00ff88" oninput="scheduleTextPreview()"></label>
-        <label><input id="useBg" type="checkbox" onchange="scheduleTextPreview()"> BG <input id="bgColor" type="color" value="#000000" oninput="scheduleTextPreview()"></label>
-        <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:60px;" oninput="scheduleTextPreview()"></label>
-        <label><input id="textAutoFit" type="checkbox" checked onchange="scheduleTextPreview()"> Auto-fit</label>
-        <label>Mode
-          <select id="textMode" onchange="scheduleTextPreview()">
-            <option value="0">Static</option>
-            <option value="1" selected>Scroll Left</option>
-            <option value="2">Scroll Right</option>
-            <option value="3">Scroll Up</option>
-            <option value="4">Scroll Down</option>
-            <option value="5">Snow / Flicker</option>
-          </select>
-        </label>
-        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:68px;" oninput="scheduleTextPreview()"></label>
-        <button class="secondary" onclick="scheduleTextPreview(0)">Preview</button>
-        <button onclick="sendText()">Send Text</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>5. Live Pixel Canvas (<span id="canvasDims">64×16</span>)</h2>
-      <div class="row" style="margin-bottom: 10px;">
-        <label>Color <input id="brushColor" type="color" value="#ff3b30"></label>
-        <label>Size: <span id="brushSizeVal">1</span>px
-          <input id="brushSize" type="range" min="1" max="8" value="1"
-                 oninput="document.getElementById('brushSizeVal').textContent=this.value" style="width:90px;">
-        </label>
-        <label>Style
-          <select id="brushStyle">
-            <option value="solid" selected>Solid</option>
-            <option value="gradient">Soft Gradient</option>
-            <option value="rainbow">Rainbow</option>
-          </select>
-        </label>
-        <button id="drawBtn" class="secondary active" onclick="setEraser(false)">Draw</button>
-        <button id="eraseBtn" class="secondary" onclick="setEraser(true)">Eraser</button>
-        <button class="secondary" onclick="clearGrid()">Clear</button>
-        <button class="secondary" onclick="fillGrid()">Fill</button>
-        <button onclick="sendPixels()">Send Frame to Screen</button>
-      </div>
-      <div class="matrix-wrap">
-        <canvas id="matrix"></canvas>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>6. Upload Image or GIF (Interactive Crop &amp; Pan GIF)</h2>
-      <div class="row">
-        <input id="imageFile" type="file" accept="image/*" onchange="loadCropImage(event)" />
-        <button id="sendCropBtn" onclick="sendCroppedImage()" disabled>Send Cropped Frame</button>
-        <button id="sendGifBtn" class="secondary" onclick="uploadGif()" style="display:none;">Send Animated GIF</button>
-      </div>
-      <div id="cropArea" class="crop-area">
-        <div class="crop-box-wrap">
-          <canvas id="cropSource" width="420" height="260"></canvas>
-          <div class="row" style="margin-top:8px;">
-            <label>Zoom: <span id="zoomVal">100</span>%</label>
-            <input id="cropZoom" type="range" min="10" max="400" value="100"
-                   oninput="onZoomChange(this.value)" style="flex:1;" />
-          </div>
-          <div class="row" style="margin-top:8px;">
-            <button id="setStartBtn" class="secondary" onclick="setPanPoint('start')">Set Start</button>
-            <button id="setEndBtn" class="secondary" onclick="setPanPoint('end')">Set End</button>
-            <label>Steps <input id="panSteps" type="number" min="4" max="40" value="20" style="width:60px;"></label>
-            <label>Speed <input id="panSpeed" type="number" min="0" max="100" value="45" style="width:60px;"></label>
-            <label><input id="panBounce" type="checkbox" checked> Bounce</label>
-          </div>
-          <div class="row" style="margin-top:8px;">
-            <button id="previewPanBtn" class="secondary" onclick="togglePanPreview()" disabled>Live Preview Pan</button>
-            <button id="sendPanBtn" onclick="sendPanGif()" disabled>Send Panning GIF</button>
-          </div>
-          <div class="hint">Drag image to pan, use Zoom slider/wheel, then Set Start &amp; Set End to animate between two regions.</div>
+    <!-- TAB 2: DRAW & ANIMATE (SPRITE STUDIO) -->
+    <div id="tab-draw" class="tab-pane">
+      <div class="card">
+        <h2>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</h2>
+        <!-- Drawing tools -->
+        <div class="row" style="margin-bottom: 10px;">
+          <label>Color <input id="brushColor" type="color" value="#ff3b30"></label>
+          <div class="swatches" id="swatchBar"></div>
+          <label>Size <span id="brushSizeVal">1</span>px
+            <input id="brushSize" type="range" min="1" max="8" value="1" style="width:76px;"
+                   oninput="document.getElementById('brushSizeVal').textContent=this.value">
+          </label>
+          <label>Style
+            <select id="brushStyle">
+              <option value="solid" selected>Solid</option>
+              <option value="gradient">Soft Gradient</option>
+              <option value="rainbow">Rainbow</option>
+            </select>
+          </label>
         </div>
-        <div class="crop-box-wrap">
-          <div style="font-size:0.85rem; color:var(--muted); margin-bottom:6px;">
-            LED Preview (<span id="previewDims">64×16</span>) <span id="previewModeLabel" style="color:var(--accent);"></span>
+        <div class="row" style="margin-bottom: 10px;">
+          <button id="tool-draw" class="secondary active" onclick="setDrawTool('draw')">Draw</button>
+          <button id="tool-erase" class="secondary" onclick="setDrawTool('erase')">Eraser</button>
+          <button id="tool-fill" class="secondary" onclick="setDrawTool('fill')">Fill Bucket</button>
+          <button id="tool-pick" class="secondary" onclick="setDrawTool('pick')">Eyedropper</button>
+          <button class="secondary" onclick="undoCanvas()" title="Ctrl+Z">Undo</button>
+          <button class="secondary" onclick="redoCanvas()" title="Ctrl+Y">Redo</button>
+          <label><input id="onionSkin" type="checkbox" checked onchange="drawCanvas()"> Onion Skin</label>
+          <button class="secondary" onclick="shiftFrame(-1,0)" title="Shift Left">←</button>
+          <button class="secondary" onclick="shiftFrame(1,0)" title="Shift Right">→</button>
+          <button class="secondary" onclick="shiftFrame(0,-1)" title="Shift Up">↑</button>
+          <button class="secondary" onclick="shiftFrame(0,1)" title="Shift Down">↓</button>
+          <button class="secondary" onclick="flipFrame('h')">Flip H</button>
+          <button class="secondary" onclick="flipFrame('v')">Flip V</button>
+          <button class="secondary" onclick="clearGrid()">Clear</button>
+        </div>
+
+        <div class="matrix-wrap">
+          <canvas id="matrix"></canvas>
+        </div>
+
+        <!-- Frame Timeline -->
+        <div style="margin-top: 12px;">
+          <div class="row" style="margin-bottom: 8px;">
+            <strong style="font-size:0.85rem; color:var(--accent);">Frames (<span id="frameCountLabel">1</span>)</strong>
+            <button class="secondary" onclick="addBlankFrame()">+ New Blank</button>
+            <button class="secondary" onclick="duplicateCurrentFrame()">Duplicate Frame</button>
+            <button class="secondary" onclick="moveCurrentFrame(-1)">Move ←</button>
+            <button class="secondary" onclick="moveCurrentFrame(1)">Move →</button>
+            <button class="danger" onclick="deleteCurrentFrame()">Delete</button>
+            <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()">Play Preview</button>
+            <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="55" style="width:60px;"></label>
+            <label><input id="animBounce" type="checkbox"> Bounce</label>
           </div>
-          <canvas id="cropPreview"></canvas>
+          <div id="timeline" class="timeline"></div>
+        </div>
+
+        <div class="row" style="margin-top: 12px;">
+          <button class="secondary" onclick="sendPixels()">Send Current Frame</button>
+          <button onclick="sendAnimation()">Send Animation (GIF)</button>
+          <button class="success" onclick="addDrawToScene()">+ Add to Scene</button>
         </div>
       </div>
     </div>
 
+    <!-- TAB 3: PHOTO & PAN GIF -->
+    <div id="tab-photo" class="tab-pane">
+      <div class="card">
+        <h2>Upload Photo or GIF (Interactive Crop &amp; Pan GIF)</h2>
+        <div class="row">
+          <input id="imageFile" type="file" accept="image/*" onchange="loadCropImage(event)" />
+          <button id="sendCropBtn" onclick="sendCroppedImage()" disabled>Send Cropped Frame</button>
+          <button id="sendGifBtn" class="secondary" onclick="uploadGif()" style="display:none;">Send Raw GIF</button>
+          <button id="addPhotoSceneBtn" class="success" onclick="addCroppedPhotoToScene()" disabled>+ Add Crop to Scene</button>
+        </div>
+        <div id="cropArea" class="crop-area">
+          <div class="crop-box-wrap">
+            <canvas id="cropSource" width="420" height="260"></canvas>
+            <div class="row" style="margin-top:8px;">
+              <label>Zoom: <span id="zoomVal">100</span>%</label>
+              <input id="cropZoom" type="range" min="10" max="400" value="100"
+                     oninput="onZoomChange(this.value)" style="flex:1;" />
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <button id="setStartBtn" class="secondary" onclick="setPanPoint('start')">Set Start</button>
+              <button id="setEndBtn" class="secondary" onclick="setPanPoint('end')">Set End</button>
+              <label>Steps <input id="panSteps" type="number" min="4" max="40" value="20" style="width:58px;"></label>
+              <label>Speed <input id="panSpeed" type="number" min="0" max="100" value="45" style="width:58px;"></label>
+              <label><input id="panBounce" type="checkbox" checked> Bounce</label>
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <button id="previewPanBtn" class="secondary" onclick="togglePanPreview()" disabled>Live Preview Pan</button>
+              <button id="sendPanBtn" onclick="sendPanGif()" disabled>Send Panning GIF</button>
+            </div>
+            <div class="hint">Drag image to pan, use Zoom slider/wheel, then Set Start &amp; Set End to animate between regions.</div>
+          </div>
+          <div class="crop-box-wrap">
+            <div style="font-size:0.82rem; color:var(--muted); margin-bottom:6px;">
+              Crop Preview (<span id="previewDims">64×16</span>) <span id="previewModeLabel" style="color:var(--accent);"></span>
+            </div>
+            <canvas id="cropPreview"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: PRESETS, CLOCK & TIMER -->
+    <div id="tab-presets" class="tab-pane">
+      <div class="card">
+        <h2>
+          <span>Preset Animations</span>
+          <label>Speed <input id="presetSpeed" type="number" min="0" max="100" value="55" style="width:60px;"></label>
+        </h2>
+        <div id="presetGrid" class="grid3"></div>
+        <div class="row" style="margin-top:12px;">
+          <button onclick="sendSelectedPreset()">Send Preset to Panel</button>
+          <button class="success" onclick="addPresetToScene()">+ Add Preset to Scene</button>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>Firmware Clock</h2>
+          <div class="row">
+            <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:58px;" oninput="previewClock()"></label>
+            <label><input id="clock24" type="checkbox" checked onchange="previewClock()"> 24h</label>
+            <label><input id="clockDate" type="checkbox" onchange="previewClock()"> Date</label>
+            <label>Color <input id="clockColor" type="color" value="#38bdf8" oninput="previewClock()"></label>
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <button class="secondary" onclick="previewClock()">Preview</button>
+            <button onclick="sendClock()">Show Clock</button>
+            <button class="success" onclick="addClockToScene()">+ Add to Scene</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Countdown Timer &amp; Stopwatch</h2>
+          <div class="row">
+            <label>Mode
+              <select id="timerMode">
+                <option value="countdown" selected>Countdown</option>
+                <option value="stopwatch">Stopwatch</option>
+              </select>
+            </label>
+            <label>Min <input id="timerMin" type="number" min="0" max="99" value="1" style="width:55px;"></label>
+            <label>Sec <input id="timerSec" type="number" min="0" max="59" value="0" style="width:55px;"></label>
+            <label>Color <input id="timerColor" type="color" value="#38bdf8"></label>
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <button class="success" onclick="startTimer()">Start</button>
+            <button class="secondary" onclick="pauseTimer()">Pause</button>
+            <button class="secondary" onclick="resetTimer()">Reset</button>
+            <span id="timerReadout" style="font-family:monospace; font-size:1rem; font-weight:700; color:var(--accent); margin-left:6px;">01:00</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: SCENES (PLAYLIST SEQUENCER) -->
+    <div id="tab-scenes" class="tab-pane">
+      <div class="card">
+        <h2>Scene Playlist Sequencer</h2>
+        <p class="hint" style="margin-top:0; margin-bottom:10px;">
+          Combine Text, Draw Animations, Cropped Photos, Presets, and Clock into a looping show. Use <strong>+ Add to Scene</strong> on any tab.
+        </p>
+        <div class="row" style="margin-bottom: 12px;">
+          <button class="success" onclick="playScene()">Play Scene on Panel</button>
+          <button class="danger" onclick="stopScene()">Stop Scene</button>
+          <label><input id="sceneLoop" type="checkbox" checked> Loop continuously</label>
+          <button class="secondary" onclick="saveSceneJson()">Save JSON</button>
+          <button class="secondary" onclick="document.getElementById('sceneLoadInput').click()">Load JSON</button>
+          <input id="sceneLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSceneJson(event)" />
+          <button class="secondary" onclick="clearScene()">Clear All</button>
+        </div>
+        <div id="sceneList" style="display:grid; gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- Activity Log -->
     <div class="card">
       <h2>Log</h2>
       <div id="log">Ready. Power the P0AE_64*16 screen and click "Scan BLE".</div>
@@ -244,53 +400,131 @@
   </div>
 
   <script>
+    // --- Shared State ---
     let W = 64, H = 16;
     const SCALE = 12;
-    let eraser = false;
+    let drawTool = "draw";
     let drawing = false;
-    let grid = makeGrid(W, H);
+    let lastStrokePos = null;
+    let rainbowHue = 0;
+
+    // Multi-frame animation state
+    let animFrames = [];
+    let currentFrameIdx = 0;
+    let undoStacks = [];
+    let redoStacks = [];
+    let animPreviewPlaying = false;
+
+    // Scene state
+    let sceneItems = [];
+    let selectedPresetId = "matrix";
+    let timerPollHandle = null;
+    let scenePollHandle = null;
 
     const canvas = document.getElementById("matrix");
     const ctx = canvas.getContext("2d");
+    const simCanvas = document.getElementById("simCanvas");
+    const simCtx = simCanvas.getContext("2d");
+    let simTimer = null;
+    let textPreviewTimer = null;
+
+    const SWATCHES = ["#ff3b30","#ff9500","#ffcc00","#22c55e","#00ff88","#38bdf8","#2563eb","#a855f7","#ff4da6","#ffffff"];
+    (function initSwatches() {
+      const bar = document.getElementById("swatchBar");
+      SWATCHES.forEach(hex => {
+        const b = document.createElement("button");
+        b.className = "swatch";
+        b.style.background = hex;
+        b.title = hex;
+        b.onclick = () => { document.getElementById("brushColor").value = hex; if (drawTool === "erase") setDrawTool("draw"); };
+        bar.appendChild(b);
+      });
+    })();
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById(`tab-${name}`).classList.add("active");
+      if (name === "draw") { drawCanvas(); renderTimeline(); }
+      if (name === "text") scheduleTextPreview(0);
+      if (name === "scenes") renderSceneList();
+    }
 
     function makeGrid(w, h) {
       return Array.from({ length: h }, () => Array.from({ length: w }, () => [0, 0, 0]));
     }
+    function cloneGrid(g) {
+      return g.map(row => row.map(px => [px[0], px[1], px[2]]));
+    }
+    function currentGrid() { return animFrames[currentFrameIdx]; }
+
+    function initFrames(w, h) {
+      animFrames = [makeGrid(w, h)];
+      undoStacks = [[]];
+      redoStacks = [[]];
+      currentFrameIdx = 0;
+    }
 
     function resizeCanvas(w, h) {
       W = w; H = h;
-      grid = makeGrid(W, H);
+      initFrames(W, H);
       canvas.width = W * SCALE;
       canvas.height = H * SCALE;
       document.getElementById("canvasDims").textContent = `${W}×${H}`;
       document.getElementById("previewDims").textContent = `${W}×${H}`;
+      document.getElementById("simDims").textContent = `${W}×${H}`;
       drawCanvas();
+      renderTimeline();
       if (cropImg) renderCropViews();
     }
 
-    function drawCanvas() {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      for (let y = 0; y < H; y++) {
-        for (let x = 0; x < W; x++) {
-          const [r, g, b] = grid[y][x];
-          ctx.fillStyle = (r || g || b) ? `rgb(${r},${g},${b})` : "#141821";
-          ctx.fillRect(x * SCALE + 1, y * SCALE + 1, SCALE - 2, SCALE - 2);
-        }
-      }
+    function pushUndo() {
+      const stack = undoStacks[currentFrameIdx];
+      stack.push(cloneGrid(currentGrid()));
+      if (stack.length > 40) stack.shift();
+      redoStacks[currentFrameIdx] = [];
+    }
+
+    function undoCanvas() {
+      const stack = undoStacks[currentFrameIdx];
+      if (!stack.length) return;
+      redoStacks[currentFrameIdx].push(cloneGrid(currentGrid()));
+      animFrames[currentFrameIdx] = stack.pop();
+      drawCanvas();
+      renderTimeline();
+      renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    function redoCanvas() {
+      const stack = redoStacks[currentFrameIdx];
+      if (!stack.length) return;
+      undoStacks[currentFrameIdx].push(cloneGrid(currentGrid()));
+      animFrames[currentFrameIdx] = stack.pop();
+      drawCanvas();
+      renderTimeline();
+      renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    window.addEventListener("keydown", e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoCanvas(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); redoCanvas(); }
+    });
+
+    function setDrawTool(t) {
+      drawTool = t;
+      ["draw","erase","fill","pick"].forEach(id => {
+        document.getElementById(`tool-${id}`).classList.toggle("active", id === t);
+      });
     }
 
     function hexToRgb(hex) {
       const s = hex.replace("#", "");
       return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
     }
-
-    function setEraser(on) {
-      eraser = on;
-      document.getElementById("drawBtn").classList.toggle("active", !on);
-      document.getElementById("eraseBtn").classList.toggle("active", on);
+    function rgbToHex(r, g, b) {
+      return "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
     }
-
     function hslToRgb(h, s, l) {
       const a = s * Math.min(l, 1 - l);
       const f = n => {
@@ -300,25 +534,53 @@
       return [f(0), f(8), f(4)];
     }
 
-    let lastStrokePos = null;
-    let rainbowHue = 0;
+    function drawCanvas() {
+      const g = currentGrid();
+      const prev = (document.getElementById("onionSkin").checked && currentFrameIdx > 0) ? animFrames[currentFrameIdx - 1] : null;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const [r, gg, b] = g[y][x];
+          if (r || gg || b) {
+            ctx.fillStyle = `rgb(${r},${gg},${b})`;
+          } else if (prev && (prev[y][x][0] || prev[y][x][1] || prev[y][x][2])) {
+            const [pr, pg, pb] = prev[y][x];
+            ctx.fillStyle = `rgba(${pr},${pg},${pb},0.24)`;
+          } else {
+            ctx.fillStyle = "#141821";
+          }
+          ctx.fillRect(x * SCALE + 1, y * SCALE + 1, SCALE - 2, SCALE - 2);
+        }
+      }
+    }
+
+    function floodFill(startX, startY, targetRgb, fillRgb) {
+      const g = currentGrid();
+      if (targetRgb[0] === fillRgb[0] && targetRgb[1] === fillRgb[1] && targetRgb[2] === fillRgb[2]) return;
+      const q = [[startX, startY]];
+      while (q.length) {
+        const [x, y] = q.pop();
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const c = g[y][x];
+        if (c[0] !== targetRgb[0] || c[1] !== targetRgb[1] || c[2] !== targetRgb[2]) continue;
+        g[y][x] = [...fillRgb];
+        q.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+      }
+    }
 
     function stampBrush(cx, cy, forceErase) {
+      const g = currentGrid();
       const size = Number(document.getElementById("brushSize").value);
       const style = document.getElementById("brushStyle").value;
-      const erasing = eraser || forceErase;
+      const erasing = drawTool === "erase" || forceErase;
 
       if (size <= 1) {
         const ix = Math.floor(cx), iy = Math.floor(cy);
         if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
-        if (erasing) {
-          grid[iy][ix] = [0, 0, 0];
-        } else if (style === "rainbow") {
-          rainbowHue = (rainbowHue + 0.02) % 1;
-          grid[iy][ix] = hslToRgb(rainbowHue, 1.0, 0.5);
-        } else {
-          grid[iy][ix] = hexToRgb(document.getElementById("brushColor").value);
-        }
+        if (erasing) g[iy][ix] = [0, 0, 0];
+        else if (style === "rainbow") g[iy][ix] = hslToRgb((rainbowHue = (rainbowHue + 0.02) % 1), 1.0, 0.5);
+        else g[iy][ix] = hexToRgb(document.getElementById("brushColor").value);
         return;
       }
 
@@ -339,31 +601,47 @@
           const dist = Math.hypot((px + 0.5) - cx, (py + 0.5) - cy);
           if (dist > radius) continue;
           if (style === "gradient" || erasing) {
-            const strength = style === "gradient"
-              ? Math.max(0.12, 1 - dist / (radius + 0.25))
-              : 1.0;
-            const cur = grid[py][px];
-            grid[py][px] = [
+            const strength = style === "gradient" ? Math.max(0.12, 1 - dist / (radius + 0.25)) : 1.0;
+            const cur = g[py][px];
+            g[py][px] = [
               Math.round(cur[0] + (baseRgb[0] - cur[0]) * strength),
               Math.round(cur[1] + (baseRgb[1] - cur[1]) * strength),
               Math.round(cur[2] + (baseRgb[2] - cur[2]) * strength),
             ];
           } else {
-            grid[py][px] = [...baseRgb];
+            g[py][px] = [...baseRgb];
           }
         }
       }
     }
 
-    function paintAt(ev, forceErase = false) {
+    function paintAt(ev, forceErase = false, isStart = false) {
       const rect = canvas.getBoundingClientRect();
       const fx = (ev.clientX - rect.left) / SCALE;
       const fy = (ev.clientY - rect.top) / SCALE;
-      if (fx < 0 || fx >= W || fy < 0 || fy >= H) return;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
+
+      if (isStart) {
+        if (drawTool === "pick" && !forceErase) {
+          const [r, g, b] = currentGrid()[iy][ix];
+          if (r || g || b) document.getElementById("brushColor").value = rgbToHex(r, g, b);
+          setDrawTool("draw");
+          return;
+        }
+        pushUndo();
+        if (drawTool === "fill" && !forceErase) {
+          floodFill(ix, iy, [...currentGrid()[iy][ix]], hexToRgb(document.getElementById("brushColor").value));
+          drawCanvas();
+          renderTimeline();
+          stopSimAnim();
+          renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+          return;
+        }
+      }
 
       if (lastStrokePos) {
-        const dx = fx - lastStrokePos.x;
-        const dy = fy - lastStrokePos.y;
+        const dx = fx - lastStrokePos.x, dy = fy - lastStrokePos.y;
         const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 2));
         for (let i = 1; i <= steps; i++) {
           stampBrush(lastStrokePos.x + (dx * i) / steps, lastStrokePos.y + (dy * i) / steps, forceErase);
@@ -374,94 +652,206 @@
       lastStrokePos = { x: fx, y: fy };
       drawCanvas();
       stopSimAnim();
-      renderSimFrame(grid, "Pixel Canvas");
+      renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
     }
 
     canvas.addEventListener("contextmenu", e => e.preventDefault());
-    canvas.addEventListener("mousedown", e => { drawing = true; lastStrokePos = null; paintAt(e, e.button === 2); });
-    window.addEventListener("mouseup", () => { drawing = false; lastStrokePos = null; });
-    canvas.addEventListener("mousemove", e => { if (drawing) paintAt(e, e.buttons === 2); });
+    canvas.addEventListener("mousedown", e => {
+      drawing = true; lastStrokePos = null;
+      paintAt(e, e.button === 2, true);
+    });
+    window.addEventListener("mouseup", () => {
+      if (drawing) { drawing = false; lastStrokePos = null; renderTimeline(); }
+    });
+    canvas.addEventListener("mousemove", e => { if (drawing && drawTool !== "fill" && drawTool !== "pick") paintAt(e, e.buttons === 2, false); });
 
-    function clearGrid() { grid = makeGrid(W, H); drawCanvas(); stopSimAnim(); renderSimFrame(grid, "Pixel Canvas"); }
-    function fillGrid() {
-      const rgb = hexToRgb(document.getElementById("brushColor").value);
-      grid = Array.from({ length: H }, () => Array.from({ length: W }, () => [...rgb]));
+    function clearGrid() {
+      pushUndo();
+      animFrames[currentFrameIdx] = makeGrid(W, H);
+      drawCanvas(); renderTimeline(); stopSimAnim(); renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    function shiftFrame(dx, dy) {
+      pushUndo();
+      const src = currentGrid();
+      const dst = makeGrid(W, H);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          dst[(y + dy + H) % H][(x + dx + W) % W] = [...src[y][x]];
+        }
+      }
+      animFrames[currentFrameIdx] = dst;
+      drawCanvas(); renderTimeline(); stopSimAnim(); renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    function flipFrame(axis) {
+      pushUndo();
+      const src = currentGrid();
+      const dst = makeGrid(W, H);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          dst[axis === "v" ? H - 1 - y : y][axis === "h" ? W - 1 - x : x] = [...src[y][x]];
+        }
+      }
+      animFrames[currentFrameIdx] = dst;
+      drawCanvas(); renderTimeline(); stopSimAnim(); renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    // --- Frame Timeline ---
+    function renderTimeline() {
+      const el = document.getElementById("timeline");
+      el.innerHTML = "";
+      document.getElementById("frameCountLabel").textContent = animFrames.length;
+      const ts = W > H ? 2 : 1;
+      animFrames.forEach((g, idx) => {
+        const card = document.createElement("div");
+        card.className = "frame-thumb" + (idx === currentFrameIdx ? " active" : "");
+        card.onclick = () => selectFrame(idx);
+        const c = document.createElement("canvas");
+        c.width = W * ts; c.height = H * ts;
+        const cctx = c.getContext("2d");
+        for (let y = 0; y < H; y++) {
+          for (let x = 0; x < W; x++) {
+            const [r, gg, b] = g[y][x];
+            if (r || gg || b) {
+              cctx.fillStyle = `rgb(${r},${gg},${b})`;
+              cctx.fillRect(x * ts, y * ts, ts, ts);
+            }
+          }
+        }
+        const lbl = document.createElement("span");
+        lbl.textContent = `#${idx + 1}`;
+        card.append(c, lbl);
+        el.appendChild(card);
+      });
+    }
+
+    function selectFrame(idx) {
+      currentFrameIdx = Math.max(0, Math.min(animFrames.length - 1, idx));
       drawCanvas();
+      renderTimeline();
       stopSimAnim();
-      renderSimFrame(grid, "Pixel Canvas");
+      renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}/${animFrames.length}`);
+    }
+
+    function addBlankFrame() {
+      animFrames.splice(currentFrameIdx + 1, 0, makeGrid(W, H));
+      undoStacks.splice(currentFrameIdx + 1, 0, []);
+      redoStacks.splice(currentFrameIdx + 1, 0, []);
+      selectFrame(currentFrameIdx + 1);
+    }
+
+    function duplicateCurrentFrame() {
+      animFrames.splice(currentFrameIdx + 1, 0, cloneGrid(currentGrid()));
+      undoStacks.splice(currentFrameIdx + 1, 0, []);
+      redoStacks.splice(currentFrameIdx + 1, 0, []);
+      selectFrame(currentFrameIdx + 1);
+    }
+
+    function deleteCurrentFrame() {
+      if (animFrames.length <= 1) return clearGrid();
+      animFrames.splice(currentFrameIdx, 1);
+      undoStacks.splice(currentFrameIdx, 1);
+      redoStacks.splice(currentFrameIdx, 1);
+      selectFrame(Math.max(0, currentFrameIdx - 1));
+    }
+
+    function moveCurrentFrame(delta) {
+      const target = currentFrameIdx + delta;
+      if (target < 0 || target >= animFrames.length) return;
+      [animFrames[currentFrameIdx], animFrames[target]] = [animFrames[target], animFrames[currentFrameIdx]];
+      [undoStacks[currentFrameIdx], undoStacks[target]] = [undoStacks[target], undoStacks[currentFrameIdx]];
+      [redoStacks[currentFrameIdx], redoStacks[target]] = [redoStacks[target], redoStacks[currentFrameIdx]];
+      selectFrame(target);
+    }
+
+    function toggleAnimPreview() {
+      const btn = document.getElementById("animPlayBtn");
+      if (animPreviewPlaying) {
+        animPreviewPlaying = false;
+        stopSimAnim();
+        btn.classList.remove("active");
+        btn.textContent = "Play Preview";
+        renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+        return;
+      }
+      const speed = Number(document.getElementById("animSpeed").value);
+      const bounce = document.getElementById("animBounce").checked;
+      let seq = [...animFrames];
+      if (bounce && seq.length > 2) seq = seq.concat(seq.slice(1, -1).reverse());
+      const delayMs = Math.round(160 - (Math.max(0, Math.min(100, speed)) / 100) * 130);
+      animPreviewPlaying = true;
+      btn.classList.add("active");
+      btn.textContent = "Pause Preview";
+      playSimFrames(seq, delayMs, `Draw Animation (${animFrames.length} frames)`);
+    }
+
+    async function sendPixels() {
+      try {
+        await postJson("/api/pixels", { grid: currentGrid() });
+        logMsg(`Frame #${currentFrameIdx + 1} sent.`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function sendAnimation() {
+      try {
+        const data = await postJson("/api/animation", {
+          frames: animFrames,
+          speed: Number(document.getElementById("animSpeed").value),
+          bounce: document.getElementById("animBounce").checked,
+        });
+        logMsg(`Animation (${data.frames} frames) sent as GIF!`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
     // --- Interactive Image Crop & Pan ---
-    let cropImg = null;
-    let cropZoom = 1.0;
-    let panX = 0, panY = 0;
+    let cropImg = null, cropZoom = 1.0, panX = 0, panY = 0;
     let panning = false, lastPanX = 0, lastPanY = 0;
-    let croppedGrid = null;
-    let panStartRect = null;
-    let panEndRect = null;
-    let panPreviewTimer = null;
-    let panPreviewStep = 0;
+    let croppedGrid = null, panStartRect = null, panEndRect = null;
+    let panPreviewTimer = null, panPreviewStep = 0;
     const cropSource = document.getElementById("cropSource");
     const cropSrcCtx = cropSource.getContext("2d");
     const cropPreview = document.getElementById("cropPreview");
     const cropPrevCtx = cropPreview.getContext("2d");
 
     function stopPanPreview() {
-      if (panPreviewTimer) {
-        clearInterval(panPreviewTimer);
-        panPreviewTimer = null;
-      }
+      if (panPreviewTimer) { clearInterval(panPreviewTimer); panPreviewTimer = null; }
       document.getElementById("previewPanBtn").classList.remove("active");
       document.getElementById("previewModeLabel").textContent = "";
     }
-
+    function getCropBox() {
+      const maxW = cropSource.width - 40, maxH = cropSource.height - 40, aspect = W / H;
+      let bw = maxW, bh = bw / aspect;
+      if (bh > maxH) { bh = maxH; bw = bh * aspect; }
+      return { x: (cropSource.width - bw) / 2, y: (cropSource.height - bh) / 2, w: bw, h: bh };
+    }
     function currentSrcRect() {
       const box = getCropBox();
-      return [
-        (box.x - panX) / cropZoom,
-        (box.y - panY) / cropZoom,
-        box.w / cropZoom,
-        box.h / cropZoom,
-      ];
+      return [(box.x - panX) / cropZoom, (box.y - panY) / cropZoom, box.w / cropZoom, box.h / cropZoom];
     }
-
     function setPanPoint(which) {
       if (!cropImg) return;
       const rect = currentSrcRect();
-      if (which === "start") {
-        panStartRect = rect;
-        document.getElementById("setStartBtn").classList.add("active");
-        logMsg("Pan Start position saved.");
-      } else {
-        panEndRect = rect;
-        document.getElementById("setEndBtn").classList.add("active");
-        logMsg("Pan End position saved.");
-      }
+      if (which === "start") { panStartRect = rect; document.getElementById("setStartBtn").classList.add("active"); }
+      else { panEndRect = rect; document.getElementById("setEndBtn").classList.add("active"); }
       const ready = Boolean(panStartRect && panEndRect);
       document.getElementById("previewPanBtn").disabled = !ready;
       document.getElementById("sendPanBtn").disabled = !ready;
       renderCropViews();
       if (ready) startPanPreview();
     }
-
     function togglePanPreview() {
-      if (panPreviewTimer) {
-        stopPanPreview();
-        renderCropViews();
-      } else {
-        startPanPreview();
-      }
+      if (panPreviewTimer) { stopPanPreview(); renderCropViews(); }
+      else startPanPreview();
     }
-
     function startPanPreview() {
       if (!cropImg || !panStartRect || !panEndRect) return;
       stopPanPreview();
       panPreviewStep = 0;
       document.getElementById("previewPanBtn").classList.add("active");
-      document.getElementById("previewModeLabel").textContent = "— Live Pan Preview";
+      document.getElementById("previewModeLabel").textContent = "— Live Pan";
       const speed = Number(document.getElementById("panSpeed").value);
       const delayMs = Math.round(160 - (Math.max(0, Math.min(100, speed)) / 100) * 130);
-
       panPreviewTimer = setInterval(() => {
         const steps = Math.max(2, Math.min(40, Number(document.getElementById("panSteps").value)));
         const bounce = document.getElementById("panBounce").checked;
@@ -469,66 +859,44 @@
         const idx = panPreviewStep % total;
         const stepIdx = idx < steps ? idx : (total - idx);
         const t = steps > 1 ? stepIdx / (steps - 1) : 0;
-        const rect = [
+        drawLedPreviewFromRect([
           panStartRect[0] + (panEndRect[0] - panStartRect[0]) * t,
           panStartRect[1] + (panEndRect[1] - panStartRect[1]) * t,
           panStartRect[2] + (panEndRect[2] - panStartRect[2]) * t,
           panStartRect[3] + (panEndRect[3] - panStartRect[3]) * t,
-        ];
-        drawLedPreviewFromRect(rect);
+        ]);
         panPreviewStep++;
       }, delayMs);
     }
-
     function loadCropImage(ev) {
       const file = ev.target.files[0];
       if (!file) return;
       stopPanPreview();
-      panStartRect = null;
-      panEndRect = null;
-      document.getElementById("setStartBtn").classList.remove("active");
-      document.getElementById("setEndBtn").classList.remove("active");
+      panStartRect = panEndRect = null;
+      ["setStartBtn","setEndBtn"].forEach(id => document.getElementById(id).classList.remove("active"));
       document.getElementById("previewPanBtn").disabled = true;
       document.getElementById("sendPanBtn").disabled = true;
-
-      const isGif = file.name.toLowerCase().endsWith(".gif");
-      document.getElementById("sendGifBtn").style.display = isGif ? "inline-block" : "none";
-
+      document.getElementById("sendGifBtn").style.display = file.name.toLowerCase().endsWith(".gif") ? "inline-block" : "none";
       const reader = new FileReader();
       reader.onload = () => {
         const img = new Image();
         img.onload = () => {
           cropImg = img;
           const box = getCropBox();
-          const fitScale = Math.max(box.w / img.width, box.h / img.height);
-          cropZoom = fitScale;
+          cropZoom = Math.max(box.w / img.width, box.h / img.height);
           document.getElementById("cropZoom").value = Math.round(cropZoom * 100);
           document.getElementById("zoomVal").textContent = Math.round(cropZoom * 100);
           panX = (cropSource.width - img.width * cropZoom) / 2;
           panY = (cropSource.height - img.height * cropZoom) / 2;
           document.getElementById("cropArea").classList.add("visible");
           document.getElementById("sendCropBtn").disabled = false;
+          document.getElementById("addPhotoSceneBtn").disabled = false;
           renderCropViews();
         };
         img.src = reader.result;
       };
       reader.readAsDataURL(file);
     }
-
-    function getCropBox() {
-      const maxW = cropSource.width - 40;
-      const maxH = cropSource.height - 40;
-      const aspect = W / H;
-      let bw = maxW, bh = bw / aspect;
-      if (bh > maxH) { bh = maxH; bw = bh * aspect; }
-      return {
-        x: (cropSource.width - bw) / 2,
-        y: (cropSource.height - bh) / 2,
-        w: bw,
-        h: bh,
-      };
-    }
-
     function onZoomChange(val) {
       if (!cropImg) return;
       stopPanPreview();
@@ -540,62 +908,35 @@
       panY = cy - (cy - panY) * (cropZoom / oldZoom);
       renderCropViews();
     }
-
-    cropSource.addEventListener("mousedown", e => {
-      if (!cropImg) return;
-      stopPanPreview();
-      panning = true; lastPanX = e.clientX; lastPanY = e.clientY;
-    });
+    cropSource.addEventListener("mousedown", e => { if (!cropImg) return; stopPanPreview(); panning = true; lastPanX = e.clientX; lastPanY = e.clientY; });
     window.addEventListener("mouseup", () => { panning = false; });
-    window.addEventListener("mousemove", e => {
-      if (!panning || !cropImg) return;
-      panX += e.clientX - lastPanX;
-      panY += e.clientY - lastPanY;
-      lastPanX = e.clientX; lastPanY = e.clientY;
-      renderCropViews();
-    });
+    window.addEventListener("mousemove", e => { if (!panning || !cropImg) return; panX += e.clientX - lastPanX; panY += e.clientY - lastPanY; lastPanX = e.clientX; lastPanY = e.clientY; renderCropViews(); });
     cropSource.addEventListener("wheel", e => {
       if (!cropImg) return;
       e.preventDefault();
       const slider = document.getElementById("cropZoom");
       const next = Math.max(10, Math.min(400, Number(slider.value) + (e.deltaY < 0 ? 10 : -10)));
-      slider.value = next;
-      onZoomChange(next);
+      slider.value = next; onZoomChange(next);
     }, { passive: false });
 
     function drawSavedMarker(rect, color, label) {
       if (!rect) return;
-      const x = panX + rect[0] * cropZoom;
-      const y = panY + rect[1] * cropZoom;
-      const w = rect[2] * cropZoom;
-      const h = rect[3] * cropZoom;
-      cropSrcCtx.save();
-      cropSrcCtx.strokeStyle = color;
-      cropSrcCtx.lineWidth = 2;
-      cropSrcCtx.setLineDash([5, 4]);
-      cropSrcCtx.strokeRect(x, y, w, h);
-      cropSrcCtx.fillStyle = color;
-      cropSrcCtx.font = "11px sans-serif";
-      cropSrcCtx.fillText(label, x + 4, y + 12);
-      cropSrcCtx.restore();
+      const x = panX + rect[0] * cropZoom, y = panY + rect[1] * cropZoom, w = rect[2] * cropZoom, h = rect[3] * cropZoom;
+      cropSrcCtx.save(); cropSrcCtx.strokeStyle = color; cropSrcCtx.lineWidth = 2; cropSrcCtx.setLineDash([5, 4]);
+      cropSrcCtx.strokeRect(x, y, w, h); cropSrcCtx.fillStyle = color; cropSrcCtx.font = "11px sans-serif";
+      cropSrcCtx.fillText(label, x + 4, y + 12); cropSrcCtx.restore();
     }
-
     function drawLedPreviewFromRect(rect) {
       const off = document.createElement("canvas");
       off.width = W; off.height = H;
       const octx = off.getContext("2d");
-      octx.fillStyle = "#000";
-      octx.fillRect(0, 0, W, H);
+      octx.fillStyle = "#000"; octx.fillRect(0, 0, W, H);
       octx.drawImage(cropImg, rect[0], rect[1], rect[2], rect[3], 0, 0, W, H);
-
       const imgData = octx.getImageData(0, 0, W, H).data;
       const gridOut = [];
       const pScale = W > H ? 5 : 4;
-      cropPreview.width = W * pScale;
-      cropPreview.height = H * pScale;
-      cropPrevCtx.fillStyle = "#000";
-      cropPrevCtx.fillRect(0, 0, cropPreview.width, cropPreview.height);
-
+      cropPreview.width = W * pScale; cropPreview.height = H * pScale;
+      cropPrevCtx.fillStyle = "#000"; cropPrevCtx.fillRect(0, 0, cropPreview.width, cropPreview.height);
       for (let y = 0; y < H; y++) {
         const row = [];
         for (let x = 0; x < W; x++) {
@@ -607,68 +948,46 @@
         }
         gridOut.push(row);
       }
-      if (typeof renderSimFrame === "function") {
-        stopSimAnim();
-        renderSimFrame(gridOut, panPreviewTimer ? "Image Pan Preview" : "Image Crop");
-      }
+      stopSimAnim();
+      renderSimFrame(gridOut, panPreviewTimer ? "Image Pan Preview" : "Image Crop");
       return gridOut;
     }
-
     function renderCropViews() {
       if (!cropImg) return;
       const sw = cropSource.width, sh = cropSource.height;
-      cropSrcCtx.fillStyle = "#07080c";
-      cropSrcCtx.fillRect(0, 0, sw, sh);
+      cropSrcCtx.fillStyle = "#06070a"; cropSrcCtx.fillRect(0, 0, sw, sh);
       cropSrcCtx.drawImage(cropImg, panX, panY, cropImg.width * cropZoom, cropImg.height * cropZoom);
-
       const box = getCropBox();
       cropSrcCtx.fillStyle = "rgba(0,0,0,0.58)";
-      cropSrcCtx.fillRect(0, 0, sw, box.y);
-      cropSrcCtx.fillRect(0, box.y + box.h, sw, sh - (box.y + box.h));
-      cropSrcCtx.fillRect(0, box.y, box.x, box.h);
-      cropSrcCtx.fillRect(box.x + box.w, box.y, sw - (box.x + box.w), box.h);
-      drawSavedMarker(panStartRect, "#22c55e", "START");
-      drawSavedMarker(panEndRect, "#f59e0b", "END");
-      cropSrcCtx.strokeStyle = "#38bdf8";
-      cropSrcCtx.lineWidth = 2;
-      cropSrcCtx.strokeRect(box.x, box.y, box.w, box.h);
-
+      cropSrcCtx.fillRect(0, 0, sw, box.y); cropSrcCtx.fillRect(0, box.y + box.h, sw, sh - (box.y + box.h));
+      cropSrcCtx.fillRect(0, box.y, box.x, box.h); cropSrcCtx.fillRect(box.x + box.w, box.y, sw - (box.x + box.w), box.h);
+      drawSavedMarker(panStartRect, "#22c55e", "START"); drawSavedMarker(panEndRect, "#f59e0b", "END");
+      cropSrcCtx.strokeStyle = "#38bdf8"; cropSrcCtx.lineWidth = 2; cropSrcCtx.strokeRect(box.x, box.y, box.w, box.h);
       croppedGrid = drawLedPreviewFromRect(currentSrcRect());
     }
-
+    async function sendCroppedImage() {
+      if (!croppedGrid) return;
+      try { await postJson("/api/pixels", { grid: croppedGrid }); logMsg("Cropped image sent."); }
+      catch (e) { logMsg(`Error: ${e.message}`); }
+    }
     async function sendPanGif() {
       const file = document.getElementById("imageFile").files[0];
-      if (!file || !panStartRect || !panEndRect) return logMsg("Set both Start and End positions first.");
+      if (!file || !panStartRect || !panEndRect) return;
       const fd = new FormData();
-      fd.append("file", file);
-      fd.append("start_rect", JSON.stringify(panStartRect));
-      fd.append("end_rect", JSON.stringify(panEndRect));
-      fd.append("steps", document.getElementById("panSteps").value);
-      fd.append("bounce", document.getElementById("panBounce").checked);
-      fd.append("speed", document.getElementById("panSpeed").value);
-      logMsg("Building & uploading panning GIF...");
+      fd.append("file", file); fd.append("start_rect", JSON.stringify(panStartRect)); fd.append("end_rect", JSON.stringify(panEndRect));
+      fd.append("steps", document.getElementById("panSteps").value); fd.append("bounce", document.getElementById("panBounce").checked); fd.append("speed", document.getElementById("panSpeed").value);
+      logMsg("Uploading panning GIF...");
       try {
         const res = await fetch("/api/image-pan", { method: "POST", body: fd });
         const data = await res.json();
         if (!data.ok) throw new Error(data.error || "Upload failed");
-        logMsg("Panning GIF sent to screen!");
+        logMsg("Panning GIF sent!");
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
-
-    async function sendCroppedImage() {
-      if (!croppedGrid) return logMsg("Choose an image first.");
-      try {
-        await postJson("/api/pixels", { grid: croppedGrid });
-        logMsg("Cropped image sent to screen.");
-      } catch (e) { logMsg(`Error: ${e.message}`); }
-    }
-
     async function uploadGif() {
       const file = document.getElementById("imageFile").files[0];
-      if (!file) return logMsg("Choose a GIF first.");
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("fit", "contain");
+      if (!file) return;
+      const fd = new FormData(); fd.append("file", file); fd.append("fit", "contain");
       try {
         const res = await fetch("/api/image", { method: "POST", body: fd });
         const data = await res.json();
@@ -677,176 +996,237 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    function logMsg(msg) {
-      const el = document.getElementById("log");
-      const ts = new Date().toLocaleTimeString();
-      el.textContent = `[${ts}] ${msg}\n` + el.textContent;
-    }
-
-    async function postJson(url, body = {}) {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    // --- Presets, Clock & Timer ---
+    async function loadPresets() {
+      const res = await fetch("/api/presets");
       const data = await res.json();
-      if (!data.ok) throw new Error(data.error || "Request failed");
-      return data;
-    }
-
-    function updateOrientationButtons(deg) {
-      document.querySelectorAll(".orient-btn").forEach(btn => {
-        btn.classList.toggle("active", Number(btn.dataset.deg) === deg);
+      const grid = document.getElementById("presetGrid");
+      grid.innerHTML = "";
+      (data.presets || []).forEach(p => {
+        const card = document.createElement("div");
+        card.className = "preset-card" + (p.id === selectedPresetId ? " active" : "");
+        card.dataset.pid = p.id;
+        card.innerHTML = `<strong>${p.name}</strong><small>${p.description}</small>`;
+        card.onclick = () => selectAndPreviewPreset(p.id);
+        grid.appendChild(card);
       });
     }
-
-    async function setOrientation(degrees) {
+    async function selectAndPreviewPreset(pid) {
+      selectedPresetId = pid;
+      document.querySelectorAll(".preset-card").forEach(c => c.classList.toggle("active", c.dataset.pid === pid));
       try {
-        const data = await postJson("/api/orientation", { degrees });
-        updateOrientationButtons(data.orientation);
-        resizeCanvas(data.logical_width, data.logical_height);
-        logMsg(`Orientation -> ${data.orientation}° (${data.logical_width}×${data.logical_height})`);
+        const data = await postJson("/api/preview/preset", { preset_id: pid, speed: Number(document.getElementById("presetSpeed").value) });
+        playSimFrames(data.frames, data.delay_ms, data.label || `Preset: ${pid}`);
+      } catch (e) { logMsg(`Preset error: ${e.message}`); }
+    }
+    async function sendSelectedPreset() {
+      try {
+        await postJson("/api/preset", { preset_id: selectedPresetId, speed: Number(document.getElementById("presetSpeed").value) });
+        logMsg(`Preset "${selectedPresetId}" sent.`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    async function refreshStatus() {
-      const res = await fetch("/api/status");
-      const data = await res.json();
-      const badge = document.getElementById("statusBadge");
-      const disc = document.getElementById("disconnectBtn");
-      updateOrientationButtons(data.orientation || 0);
-      if (data.logical_width && data.logical_height && (data.logical_width !== W || data.logical_height !== H)) {
-        resizeCanvas(data.logical_width, data.logical_height);
-      }
-      if (data.connected && data.device) {
-        badge.textContent = `Connected: ${data.device.name || data.device.model} (${data.device.width}x${data.device.height}, FW ${data.device.firmware})`;
-        badge.classList.add("ok");
-        disc.disabled = false;
-      } else {
-        badge.textContent = "Disconnected";
-        badge.classList.remove("ok");
-        disc.disabled = true;
-      }
-    }
-
-    async function scanDevices() {
-      const btn = document.getElementById("scanBtn");
-      btn.disabled = true;
-      logMsg("Scanning BLE (6s)...");
+    async function startTimer() {
+      const mode = document.getElementById("timerMode").value;
+      const secs = Number(document.getElementById("timerMin").value) * 60 + Number(document.getElementById("timerSec").value);
+      const color = document.getElementById("timerColor").value;
       try {
-        const data = await postJson("/api/scan", { show_all: document.getElementById("showAll").checked });
-        const list = document.getElementById("devices");
-        list.innerHTML = "";
-        if (!data.devices.length) {
-          logMsg("No devices found. Make sure phone app is closed & panel is powered.");
-          return;
-        }
-        for (const d of data.devices) {
-          const item = document.createElement("div");
-          item.className = "device-item";
-          const info = document.createElement("div");
-          info.innerHTML = `<strong>${d.name}</strong> <span class="device-meta">${d.address} | RSSI ${d.rssi} | ${d.matched ? `${d.model} (${d.width}x${d.height})` : "unmatched"}</span>`;
-          const cbtn = document.createElement("button");
-          cbtn.textContent = "Connect";
-          cbtn.disabled = !d.matched;
-          cbtn.onclick = () => connectDevice(d.address);
-          item.append(info, cbtn);
-          list.append(item);
-        }
-        logMsg(`Scan complete: ${data.devices.length} device(s) found.`);
-      } catch (e) {
-        logMsg(`Scan error: ${e.message}`);
-      } finally {
-        btn.disabled = false;
-      }
-    }
-
-    async function connectDevice(address) {
-      logMsg(`Connecting to ${address}...`);
-      try {
-        const data = await postJson("/api/connect", { address });
-        logMsg(`Connected! Model ${data.device.model}, FW ${data.device.firmware}`);
-        await refreshStatus();
-      } catch (e) {
-        logMsg(`Connect error: ${e.message}`);
-      }
-    }
-
-    async function disconnectDevice() {
-      await postJson("/api/disconnect");
-      logMsg("Disconnected.");
-      await refreshStatus();
-    }
-
-    async function setPower(on) {
-      try {
-        await postJson("/api/power", { on });
-        logMsg(`Power -> ${on ? "ON" : "OFF"}`);
+        const data = await postJson("/api/timer/start", { mode, seconds: mode === "stopwatch" ? 0 : secs, color });
+        document.getElementById("timerReadout").textContent = data.display;
+        if (data.frames) playSimFrames(data.frames, 0, data.label);
+        startTimerPoll();
+        logMsg(`Timer (${mode}) started.`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
-
-    async function setBrightness(level) {
-      try {
-        await postJson("/api/brightness", { level: Number(level) });
-        logMsg(`Brightness -> ${level}%`);
-      } catch (e) { logMsg(`Error: ${e.message}`); }
+    async function pauseTimer() {
+      stopTimerPoll();
+      const data = await postJson("/api/timer/pause");
+      document.getElementById("timerReadout").textContent = data.display;
+      logMsg("Timer paused.");
     }
+    async function resetTimer() {
+      stopTimerPoll();
+      const secs = Number(document.getElementById("timerMin").value) * 60 + Number(document.getElementById("timerSec").value);
+      const data = await postJson("/api/timer/reset", { seconds: secs });
+      document.getElementById("timerReadout").textContent = data.display;
+      if (data.frames) playSimFrames(data.frames, 0, data.label);
+    }
+    function startTimerPoll() {
+      stopTimerPoll();
+      timerPollHandle = setInterval(async () => {
+        try {
+          const data = await (await fetch("/api/timer/status")).json();
+          document.getElementById("timerReadout").textContent = data.display;
+          if (data.frames) playSimFrames(data.frames, 0, data.label);
+          if (!data.running) stopTimerPoll();
+        } catch (_) {}
+      }, 1000);
+    }
+    function stopTimerPoll() { if (timerPollHandle) { clearInterval(timerPollHandle); timerPollHandle = null; } }
 
-    async function sendText() {
-      try {
-        await postJson("/api/text", {
-          text: document.getElementById("textInput").value,
-          color: document.getElementById("textColor").value,
-          use_bg: document.getElementById("useBg").checked,
-          bg_color: document.getElementById("bgColor").value,
-          font_size: Number(document.getElementById("textSize").value),
-          auto_fit: document.getElementById("textAutoFit").checked,
-          font_mode: Number(document.getElementById("textMode").value),
-          speed: Number(document.getElementById("textSpeed").value),
+    // --- Scenes (Playlist Sequencer) ---
+    function addSceneItem(item) {
+      sceneItems.push(item);
+      document.getElementById("sceneCount").textContent = sceneItems.length;
+      renderSceneList();
+      logMsg(`Added "${item.label}" to Scene (${sceneItems.length} total).`);
+    }
+    function addTextToScene() {
+      const txt = document.getElementById("textInput").value || "TEXT";
+      addSceneItem({
+        type: "text", label: `Text: "${txt}"`, duration: 5,
+        params: {
+          text: txt, color: document.getElementById("textColor").value,
+          use_bg: document.getElementById("useBg").checked, bg_color: document.getElementById("bgColor").value,
+          font_size: Number(document.getElementById("textSize").value), auto_fit: document.getElementById("textAutoFit").checked,
+          font_mode: Number(document.getElementById("textMode").value), speed: Number(document.getElementById("textSpeed").value),
+        },
+      });
+    }
+    function addDrawToScene() {
+      if (animFrames.length > 1) {
+        addSceneItem({
+          type: "animation", label: `Draw Animation (${animFrames.length} frames)`, duration: 6,
+          params: {
+            frames: animFrames.map(cloneGrid),
+            speed: Number(document.getElementById("animSpeed").value),
+            bounce: document.getElementById("animBounce").checked,
+          },
         });
-        logMsg("Text sent.");
-      } catch (e) { logMsg(`Error: ${e.message}`); }
+      } else {
+        addSceneItem({ type: "pixels", label: "Custom Drawing", duration: 5, params: { grid: cloneGrid(currentGrid()) } });
+      }
     }
-
-    async function sendClock() {
-      try {
-        await postJson("/api/clock", {
+    function addCroppedPhotoToScene() {
+      if (!croppedGrid) return;
+      addSceneItem({ type: "pixels", label: "Cropped Photo", duration: 5, params: { grid: cloneGrid(croppedGrid) } });
+    }
+    function addPresetToScene() {
+      addSceneItem({
+        type: "preset", label: `Preset: ${selectedPresetId}`, duration: 6,
+        params: { preset_id: selectedPresetId, speed: Number(document.getElementById("presetSpeed").value) },
+      });
+    }
+    function addClockToScene() {
+      addSceneItem({
+        type: "clock", label: "Clock", duration: 6,
+        params: {
           style: Number(document.getElementById("clockStyle").value),
           h24: document.getElementById("clock24").checked,
           date: document.getElementById("clockDate").checked,
           color: document.getElementById("clockColor").value,
-        });
-        logMsg("Clock mode sent.");
-      } catch (e) { logMsg(`Error: ${e.message}`); }
+        },
+      });
     }
 
-    async function sendPixels() {
+    function renderSceneList(activeIdx = -1) {
+      const list = document.getElementById("sceneList");
+      list.innerHTML = "";
+      document.getElementById("sceneCount").textContent = sceneItems.length;
+      if (!sceneItems.length) {
+        list.innerHTML = `<div class="hint">No items yet. Click <strong>+ Add to Scene</strong> in any tab to build a playlist.</div>`;
+        return;
+      }
+      sceneItems.forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = "scene-item" + (idx === activeIdx ? " playing" : "");
+        row.innerHTML = `
+          <div class="row">
+            <span class="pill">${item.type}</span>
+            <strong>${idx + 1}. ${item.label}</strong>
+          </div>
+          <div class="row">
+            <label>Sec <input type="number" min="1" max="300" value="${item.duration}" style="width:58px;"
+              onchange="sceneItems[${idx}].duration=Math.max(1,Number(this.value))"></label>
+            <button class="secondary" onclick="moveSceneItem(${idx},-1)">↑</button>
+            <button class="secondary" onclick="moveSceneItem(${idx},1)">↓</button>
+            <button class="secondary" onclick="duplicateSceneItem(${idx})">Copy</button>
+            <button class="danger" onclick="deleteSceneItem(${idx})">×</button>
+          </div>`;
+        list.appendChild(row);
+      });
+    }
+    function moveSceneItem(i, d) {
+      const j = i + d;
+      if (j < 0 || j >= sceneItems.length) return;
+      [sceneItems[i], sceneItems[j]] = [sceneItems[j], sceneItems[i]];
+      renderSceneList();
+    }
+    function duplicateSceneItem(i) {
+      sceneItems.splice(i + 1, 0, JSON.parse(JSON.stringify(sceneItems[i])));
+      renderSceneList();
+    }
+    function deleteSceneItem(i) { sceneItems.splice(i, 1); renderSceneList(); }
+    function clearScene() { sceneItems = []; renderSceneList(); }
+
+    async function playScene() {
+      if (!sceneItems.length) return logMsg("Add at least one item to the scene first.");
       try {
-        await postJson("/api/pixels", { grid });
-        logMsg("Pixel frame sent.");
-      } catch (e) { logMsg(`Error: ${e.message}`); }
+        await postJson("/api/scene/play", { items: sceneItems, loop: document.getElementById("sceneLoop").checked });
+        logMsg(`Scene started (${sceneItems.length} items).`);
+        startScenePoll();
+      } catch (e) { logMsg(`Scene error: ${e.message}`); }
+    }
+    async function stopScene() {
+      stopScenePoll();
+      await postJson("/api/scene/stop");
+      document.getElementById("sceneBadge").style.display = "none";
+      renderSceneList(-1);
+      logMsg("Scene stopped.");
+    }
+    function startScenePoll() {
+      stopScenePoll();
+      const badge = document.getElementById("sceneBadge");
+      badge.style.display = "inline-block";
+      scenePollHandle = setInterval(async () => {
+        try {
+          const st = await (await fetch("/api/scene/status")).json();
+          if (!st.playing) {
+            stopScenePoll();
+            badge.style.display = "none";
+            renderSceneList(-1);
+          } else {
+            badge.textContent = `Scene: ${st.current_index + 1}/${st.count} (${st.current_label || ""})`;
+            badge.classList.add("ok");
+            renderSceneList(st.current_index);
+          }
+        } catch (_) {}
+      }, 1000);
+    }
+    function stopScenePoll() { if (scenePollHandle) { clearInterval(scenePollHandle); scenePollHandle = null; } }
+
+    function saveSceneJson() {
+      const blob = new Blob([JSON.stringify(sceneItems, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "pixeljoy-scene.json";
+      a.click();
+    }
+    function loadSceneJson(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          if (!Array.isArray(parsed)) throw new Error("Invalid scene JSON");
+          sceneItems = parsed;
+          renderSceneList();
+          logMsg(`Loaded ${sceneItems.length} scene item(s) from ${file.name}.`);
+        } catch (e) { logMsg(`Load error: ${e.message}`); }
+      };
+      reader.readAsText(file);
     }
 
-    // --- Global Live LED Simulator ---
-    const simCanvas = document.getElementById("simCanvas");
-    const simCtx = simCanvas.getContext("2d");
-    let simTimer = null;
-    let textPreviewTimer = null;
-
-    function stopSimAnim() {
-      if (simTimer) { clearInterval(simTimer); simTimer = null; }
-    }
-
+    // --- Global Live LED Simulator & Common API ---
+    function stopSimAnim() { if (simTimer) { clearInterval(simTimer); simTimer = null; } }
     function renderSimFrame(frameGrid, label = "") {
-      const fh = frameGrid.length || H;
-      const fw = (frameGrid[0] && frameGrid[0].length) || W;
+      const fh = frameGrid.length || H, fw = (frameGrid[0] && frameGrid[0].length) || W;
       const s = fw > fh ? 8 : 5;
-      simCanvas.width = fw * s;
-      simCanvas.height = fh * s;
+      simCanvas.width = fw * s; simCanvas.height = fh * s;
       document.getElementById("simDims").textContent = `${fw}×${fh}`;
       if (label) document.getElementById("simLabel").textContent = `— ${label}`;
-      simCtx.fillStyle = "#000";
-      simCtx.fillRect(0, 0, simCanvas.width, simCanvas.height);
+      simCtx.fillStyle = "#000"; simCtx.fillRect(0, 0, simCanvas.width, simCanvas.height);
       for (let y = 0; y < fh; y++) {
         for (let x = 0; x < fw; x++) {
           const [r, g, b] = frameGrid[y][x];
@@ -855,7 +1235,6 @@
         }
       }
     }
-
     function playSimFrames(frames, delayMs, label) {
       stopSimAnim();
       if (!frames || !frames.length) return;
@@ -868,12 +1247,10 @@
         }, delayMs);
       }
     }
-
     function scheduleTextPreview(delay = 180) {
       clearTimeout(textPreviewTimer);
       textPreviewTimer = setTimeout(async () => {
         try {
-          const mode = Number(document.getElementById("textMode").value);
           const data = await postJson("/api/preview/text", {
             text: document.getElementById("textInput").value,
             color: document.getElementById("textColor").value,
@@ -881,48 +1258,129 @@
             bg_color: document.getElementById("bgColor").value,
             font_size: Number(document.getElementById("textSize").value),
             auto_fit: document.getElementById("textAutoFit").checked,
-            font_mode: mode,
+            font_mode: Number(document.getElementById("textMode").value),
             speed: Number(document.getElementById("textSpeed").value),
           });
           playSimFrames(data.frames, data.delay_ms, data.label || "Text");
         } catch (_) {}
       }, delay);
     }
-
     function previewClock() {
       stopSimAnim();
-      const now = new Date();
-      const h24 = document.getElementById("clock24").checked;
-      const showDate = document.getElementById("clockDate").checked;
-      let hh = now.getHours();
-      if (!h24) hh = (hh % 12) || 12;
-      const mm = String(now.getMinutes()).padStart(2, "0");
-      const text = showDate ? `${String(hh).padStart(2, "0")}:${mm}` : `${String(hh).padStart(2, "0")}:${mm}`;
-      const off = document.createElement("canvas");
-      off.width = W; off.height = H;
+      const now = new Date(), h24 = document.getElementById("clock24").checked;
+      let hh = now.getHours(); if (!h24) hh = (hh % 12) || 12;
+      const text = `${String(hh).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const off = document.createElement("canvas"); off.width = W; off.height = H;
       const octx = off.getContext("2d");
-      octx.fillStyle = "#000";
-      octx.fillRect(0, 0, W, H);
+      octx.fillStyle = "#000"; octx.fillRect(0, 0, W, H);
       octx.fillStyle = document.getElementById("clockColor").value;
       octx.font = `bold ${Math.min(13, H - 2)}px monospace`;
-      octx.textAlign = "center";
-      octx.textBaseline = "middle";
+      octx.textAlign = "center"; octx.textBaseline = "middle";
       octx.fillText(text, W / 2, H / 2 + 1);
       const d = octx.getImageData(0, 0, W, H).data;
       const fg = [];
       for (let y = 0; y < H; y++) {
         const row = [];
-        for (let x = 0; x < W; x++) {
-          const i = (y * W + x) * 4;
-          row.push([d[i], d[i + 1], d[i + 2]]);
-        }
+        for (let x = 0; x < W; x++) { const i = (y * W + x) * 4; row.push([d[i], d[i + 1], d[i + 2]]); }
         fg.push(row);
       }
       renderSimFrame(fg, `Clock (Style ${document.getElementById("clockStyle").value})`);
     }
 
+    function logMsg(msg) {
+      const el = document.getElementById("log");
+      el.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + el.textContent;
+    }
+    async function postJson(url, body = {}) {
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+    function updateOrientationButtons(deg) {
+      document.querySelectorAll(".orient-btn").forEach(btn => btn.classList.toggle("active", Number(btn.dataset.deg) === deg));
+    }
+    async function setOrientation(degrees) {
+      try {
+        const data = await postJson("/api/orientation", { degrees });
+        updateOrientationButtons(data.orientation);
+        resizeCanvas(data.logical_width, data.logical_height);
+        logMsg(`Orientation -> ${data.orientation}° (${data.logical_width}×${data.logical_height})`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+    async function refreshStatus() {
+      const data = await (await fetch("/api/status")).json();
+      const badge = document.getElementById("statusBadge");
+      const disc = document.getElementById("disconnectBtn");
+      updateOrientationButtons(data.orientation || 0);
+      if (data.logical_width && data.logical_height && (data.logical_width !== W || data.logical_height !== H)) {
+        resizeCanvas(data.logical_width, data.logical_height);
+      }
+      if (data.connected && data.device) {
+        badge.textContent = `${data.device.name || data.device.model} (${data.device.width}×${data.device.height})`;
+        badge.classList.add("ok");
+        disc.disabled = false;
+      } else {
+        badge.textContent = "Disconnected";
+        badge.classList.remove("ok");
+        disc.disabled = true;
+      }
+    }
+    async function scanDevices() {
+      document.getElementById("scanDrawer").style.display = "block";
+      const btn = document.getElementById("scanBtn"); btn.disabled = true;
+      logMsg("Scanning BLE (6s)...");
+      try {
+        const data = await postJson("/api/scan", { show_all: document.getElementById("showAll").checked });
+        const list = document.getElementById("devices"); list.innerHTML = "";
+        for (const d of data.devices) {
+          const item = document.createElement("div"); item.className = "device-item";
+          item.innerHTML = `<div><strong>${d.name}</strong> <span style="font-size:0.8rem;color:var(--muted);">${d.address} | RSSI ${d.rssi} | ${d.matched ? `${d.model} (${d.width}×${d.height})` : "unmatched"}</span></div>`;
+          const cbtn = document.createElement("button"); cbtn.textContent = "Connect"; cbtn.disabled = !d.matched;
+          cbtn.onclick = () => connectDevice(d.address);
+          item.appendChild(cbtn); list.appendChild(item);
+        }
+        logMsg(`Scan complete: ${data.devices.length} device(s).`);
+      } catch (e) { logMsg(`Scan error: ${e.message}`); }
+      finally { btn.disabled = false; }
+    }
+    async function connectDevice(address) {
+      logMsg(`Connecting to ${address}...`);
+      try {
+        const data = await postJson("/api/connect", { address });
+        document.getElementById("scanDrawer").style.display = "none";
+        logMsg(`Connected! ${data.device.model} FW ${data.device.firmware}`);
+        await refreshStatus();
+      } catch (e) { logMsg(`Connect error: ${e.message}`); }
+    }
+    async function disconnectDevice() { await postJson("/api/disconnect"); logMsg("Disconnected."); await refreshStatus(); }
+    async function setPower(on) { try { await postJson("/api/power", { on }); logMsg(`Power -> ${on ? "ON" : "OFF"}`); } catch (e) { logMsg(`Error: ${e.message}`); } }
+    async function setBrightness(level) { try { await postJson("/api/brightness", { level: Number(level) }); logMsg(`Brightness -> ${level}%`); } catch (e) { logMsg(`Error: ${e.message}`); } }
+    async function sendText() {
+      try {
+        await postJson("/api/text", {
+          text: document.getElementById("textInput").value, color: document.getElementById("textColor").value,
+          use_bg: document.getElementById("useBg").checked, bg_color: document.getElementById("bgColor").value,
+          font_size: Number(document.getElementById("textSize").value), auto_fit: document.getElementById("textAutoFit").checked,
+          font_mode: Number(document.getElementById("textMode").value), speed: Number(document.getElementById("textSpeed").value),
+        });
+        logMsg("Text sent.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+    async function sendClock() {
+      try {
+        await postJson("/api/clock", {
+          style: Number(document.getElementById("clockStyle").value), h24: document.getElementById("clock24").checked,
+          date: document.getElementById("clockDate").checked, color: document.getElementById("clockColor").value,
+        });
+        logMsg("Clock sent.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
     resizeCanvas(W, H);
     refreshStatus();
+    loadPresets();
+    renderSceneList();
     scheduleTextPreview(0);
   </script>
 </body>

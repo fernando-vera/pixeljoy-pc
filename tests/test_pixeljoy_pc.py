@@ -18,6 +18,8 @@ if str(ROOT) not in sys.path:
 import app as web_app
 import controller as C
 import mcp_server
+from presets import PresetEffectFactory
+from runners import ScenePlayer, TimerRunner, format_mmss
 
 
 class TestHelpers(unittest.TestCase):
@@ -204,6 +206,90 @@ class TestMcpTools(unittest.TestCase):
             m_text.assert_called_once()
             m_px.assert_called_once()
             m_clock.assert_called_once()
+
+    def test_mcp_studio_tools(self) -> None:
+        presets = mcp_server.list_presets()
+        self.assertGreaterEqual(len(presets), 7)
+        def _close_coro(coro, **_kw):
+            coro.close()
+        with patch.object(mcp_server, "_ensure_connected"), \
+             patch.object(mcp_server.ble, "run", side_effect=_close_coro) as m_run:
+            self.assertTrue(mcp_server.play_preset("matrix", speed=60)["ok"])
+            m_run.assert_called_once()
+            st = mcp_server.start_timer(mode="countdown", seconds=30)
+            self.assertTrue(st["ok"])
+            self.assertTrue(st["running"])
+            self.assertFalse(mcp_server.stop_timer()["running"])
+            sc = mcp_server.play_scene([{"type": "preset", "label": "Matrix", "duration": 2, "params": {"preset_id": "matrix"}}])
+            self.assertTrue(sc["ok"])
+            self.assertTrue(sc["playing"])
+            self.assertFalse(mcp_server.stop_scene()["playing"])
+
+
+class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
+    def test_all_presets_render_and_encode(self) -> None:
+        presets = PresetEffectFactory.list_presets()
+        self.assertEqual(len(presets), 7)
+        for p in presets:
+            fs = PresetEffectFactory.get(p["id"]).render(64, 16, speed=50)
+            self.assertTrue(fs.is_animated)
+            gif, _ = fs.to_gif_bytes(orientation=0, colors=64)
+            self.assertTrue(gif.startswith(b"GIF8"))
+        with self.assertRaises(ValueError):
+            PresetEffectFactory.get("nonexistent")
+
+    def test_grids_to_frame_set_and_bounce(self) -> None:
+        g1 = [[[255, 0, 0]]]
+        g2 = [[[0, 255, 0]]]
+        g3 = [[[0, 0, 255]]]
+        fs = C.grids_to_frame_set([g1, g2, g3], 64, 16, speed=60, bounce=True)
+        self.assertEqual(len(fs.frames), 4)  # 3 + (3 - 2)
+        gif, _ = fs.to_gif_bytes(orientation=0)
+        self.assertTrue(gif.startswith(b"GIF8"))
+
+    def test_timer_runner_countdown_and_stopwatch(self) -> None:
+        self.assertEqual(format_mmss(65), "01:05")
+        ble = C.BleController()
+        tr = TimerRunner(ble)
+        st = tr.start(mode="countdown", seconds=10, color="#38bdf8")
+        self.assertTrue(st["running"])
+        self.assertEqual(st["display"], "00:10")
+        fs = tr.render_current_frame()
+        self.assertEqual(fs.frames[0].size, (64, 16))
+        self.assertFalse(tr.pause()["running"])
+        rst = tr.reset(seconds=25)
+        self.assertEqual(rst["display"], "00:25")
+
+    def test_scene_player_lifecycle(self) -> None:
+        ble = C.BleController()
+        sp = ScenePlayer(ble)
+        with self.assertRaises(ValueError):
+            sp.play([])
+        st = sp.play([{"type": "text", "label": "Hi", "duration": 2, "params": {"text": "Hi"}}], loop=False)
+        self.assertTrue(st["playing"])
+        self.assertEqual(st["count"], 1)
+        self.assertFalse(sp.stop()["playing"])
+
+    def test_studio_flask_endpoints(self) -> None:
+        client = web_app.app.test_client()
+        self.assertEqual(client.get("/api/presets").status_code, 200)
+        prev = client.post("/api/preview/preset", json={"preset_id": "rainbow", "speed": 50})
+        self.assertEqual(prev.status_code, 200)
+        self.assertGreater(len(prev.get_json()["frames"]), 1)
+
+        with patch.object(web_app.ble, "show_animation") as m_anim:
+            res = client.post("/api/animation", json={"frames": [[[[255, 0, 0]]], [[[0, 255, 0]]]], "speed": 50, "bounce": True})
+            self.assertEqual(res.status_code, 200)
+            m_anim.assert_called_once()
+
+        self.assertEqual(client.post("/api/timer/start", json={"mode": "countdown", "seconds": 15}).status_code, 200)
+        self.assertEqual(client.get("/api/timer/status").status_code, 200)
+        self.assertEqual(client.post("/api/timer/pause").status_code, 200)
+        self.assertEqual(client.post("/api/timer/reset", json={"seconds": 30}).status_code, 200)
+
+        self.assertEqual(client.post("/api/scene/play", json={"items": [{"type": "preset", "label": "Fire", "duration": 2, "params": {"preset_id": "fire"}}]}).status_code, 200)
+        self.assertEqual(client.get("/api/scene/status").status_code, 200)
+        self.assertEqual(client.post("/api/scene/stop").status_code, 200)
 
 
 if __name__ == "__main__":

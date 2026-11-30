@@ -384,6 +384,33 @@ def render_pan_frames(
     return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label="Image Pan")
 
 
+def grids_to_frame_set(
+    grids: list[list[list[list[int]]]],
+    logical_w: int,
+    logical_h: int,
+    speed: int = 50,
+    bounce: bool = False,
+) -> DisplayFrameSet:
+    """Convert a list of 2D RGB pixel grids into a DisplayFrameSet (PNG or looping GIF)."""
+    if not grids:
+        raise ValueError("Animation requires at least 1 frame.")
+    frames: list[Image.Image] = []
+    for grid in grids:
+        img = Image.new("RGB", (logical_w, logical_h), (0, 0, 0))
+        px = img.load()
+        for y in range(logical_h):
+            src_row = grid[y] if y < len(grid) else []
+            for x in range(logical_w):
+                if x < len(src_row) and len(src_row[x]) >= 3:
+                    r, g, b = int(src_row[x][0]), int(src_row[x][1]), int(src_row[x][2])
+                    px[x, y] = (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+        frames.append(img)
+    if bounce and len(frames) > 2:
+        frames = frames + frames[-2:0:-1]
+    delay_ms, _ = speed_to_timing(speed)
+    return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label="Draw Animation")
+
+
 class BleController:
     """Manages a persistent PixelJoy BLE session on a dedicated asyncio thread."""
 
@@ -599,6 +626,16 @@ class BleController:
 
     def show_pixels(self, grid: list[list[list[int]]]) -> None:
         self.run(self._show_pixels(grid))
+
+    def show_animation(
+        self,
+        grids: list[list[list[list[int]]]],
+        speed: int = 50,
+        bounce: bool = False,
+    ) -> None:
+        lw, lh = self.logical_size()
+        frame_set = grids_to_frame_set(grids, lw, lh, speed=speed, bounce=bounce)
+        self.run(self._send_frame_set(frame_set, colors=64), timeout=35.0)
 
     def show_image(self, raw_bytes: bytes, filename: str, fit: str) -> None:
         self.run(self._show_image(raw_bytes, filename, fit), timeout=25.0)

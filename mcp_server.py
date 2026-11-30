@@ -7,9 +7,13 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from controller import BleController, parse_hex_color
+from presets import PresetEffectFactory
+from runners import ScenePlayer, TimerRunner
 
 mcp = MCPServer("pixeljoy-pc")
 ble = BleController()
+timer_runner = TimerRunner(ble)
+scene_player = ScenePlayer(ble)
 
 
 def _ensure_connected() -> None:
@@ -32,14 +36,16 @@ def connect_panel(address: str = "") -> dict[str, Any]:
 @mcp.tool()
 def disconnect_panel() -> dict[str, Any]:
     """Disconnect from the currently connected PixelJoy panel."""
+    timer_runner.pause()
+    scene_player.stop()
     ble.disconnect()
     return {"ok": True, "connected": False}
 
 
 @mcp.tool()
 def panel_status() -> dict[str, Any]:
-    """Get current BLE connection status, model dimensions, and firmware info."""
-    return ble.status()
+    """Get current BLE connection status, orientation, timer, scene, and firmware info."""
+    return {**ble.status(), "timer": timer_runner.status(), "scene": scene_player.status()}
 
 
 @mcp.tool()
@@ -78,16 +84,14 @@ def display_text(
     direction: str = "left",
     speed: int = 40,
 ) -> dict[str, Any]:
-    """Display text on the LED matrix.
-
-    When scroll=False (default), renders crisp centered text onto the frame; auto_fit=True
-    automatically picks the largest font size (down to 4px) that fits the screen.
-    When scroll=True, renders a clean looping GIF scrolling 'left' or 'right'.
-    """
+    """Display text on the LED matrix (static with auto-fit/word-wrap, or scrolling left/right/up/down)."""
     _ensure_connected()
+    timer_runner.pause()
+    scene_player.stop()
     fg = parse_hex_color(color, (0, 255, 136))
     bg = parse_hex_color(bg_color, (0, 0, 0))
-    mode = (2 if direction.lower() == "right" else 1) if scroll else 0
+    dir_map = {"left": 1, "right": 2, "up": 3, "down": 4, "snow": 5}
+    mode = dir_map.get(direction.lower(), 1) if scroll else 0
     ble.show_text(
         text=text,
         color=fg,
@@ -104,6 +108,8 @@ def display_text(
 def draw_pixels(pixels: list[list[list[int]]]) -> dict[str, Any]:
     """Draw a 2D pixel grid [row][col] = [r, g, b] (e.g., 16 rows x 64 cols) on the panel."""
     _ensure_connected()
+    timer_runner.pause()
+    scene_player.stop()
     ble.show_pixels(pixels)
     return {"ok": True, "rows": len(pixels)}
 
@@ -117,6 +123,8 @@ def set_clock(
 ) -> dict[str, Any]:
     """Switch the panel to built-in clock mode (style 0-9)."""
     _ensure_connected()
+    timer_runner.pause()
+    scene_player.stop()
     clamped_style = max(0, min(9, style))
     ble.show_clock(
         style=clamped_style,
@@ -125,6 +133,52 @@ def set_clock(
         color=parse_hex_color(color, (56, 189, 248)),
     )
     return {"ok": True, "style": clamped_style}
+
+
+@mcp.tool()
+def list_presets() -> list[dict[str, str]]:
+    """List all built-in procedural preset animations."""
+    return PresetEffectFactory.list_presets()
+
+
+@mcp.tool()
+def play_preset(preset_id: str = "matrix", speed: int = 50) -> dict[str, Any]:
+    """Play a built-in preset animation (matrix, rainbow, fire, starfield, equalizer, heartbeat, eyes)."""
+    _ensure_connected()
+    timer_runner.pause()
+    scene_player.stop()
+    lw, lh = ble.logical_size()
+    fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
+    ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
+    return {"ok": True, "preset_id": preset_id}
+
+
+@mcp.tool()
+def start_timer(mode: str = "countdown", seconds: int = 60, color: str = "#38bdf8") -> dict[str, Any]:
+    """Start a live Countdown Timer ('countdown') or Stopwatch ('stopwatch') on the panel."""
+    _ensure_connected()
+    scene_player.stop()
+    return {"ok": True, **timer_runner.start(mode=mode, seconds=seconds, color=color)}
+
+
+@mcp.tool()
+def stop_timer() -> dict[str, Any]:
+    """Pause/stop the active timer or stopwatch."""
+    return {"ok": True, **timer_runner.pause()}
+
+
+@mcp.tool()
+def play_scene(items: list[dict[str, Any]], loop: bool = True) -> dict[str, Any]:
+    """Play a sequence of mixed display items (text, pixels, animation, preset, clock) with durations."""
+    _ensure_connected()
+    timer_runner.pause()
+    return {"ok": True, **scene_player.play(items, loop=loop)}
+
+
+@mcp.tool()
+def stop_scene() -> dict[str, Any]:
+    """Stop the currently playing scene playlist."""
+    return {"ok": True, **scene_player.stop()}
 
 
 if __name__ == "__main__":
