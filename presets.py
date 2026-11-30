@@ -254,6 +254,177 @@ class BlinkingEyesPreset(PresetEffect):
         return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
 
 
+class OceanWavesPreset(PresetEffect):
+    id = "ocean"
+    name = "Ocean Waves"
+    description = "Rolling blue & cyan waves with foam crests"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            img = Image.new("RGB", (width, height), (2, 8, 28))
+            px = img.load()
+            for x in range(width):
+                kx = (x / max(1, width)) * 4 * math.pi
+                h1 = int(height * (0.48 + 0.22 * math.sin(kx - theta)))
+                h2 = int(height * (0.62 + 0.18 * math.sin(kx * 1.5 + theta)))
+                for y in range(height):
+                    if y >= h2:
+                        px[x, y] = (0, 140, 220) if y > h2 else (140, 235, 255)
+                    elif y >= h1:
+                        px[x, y] = (0, 65, 160) if y > h1 else (56, 189, 248)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class PlasmaPreset(PresetEffect):
+    id = "plasma"
+    name = "Neon Plasma"
+    description = "Swirling cyan, magenta & violet plasma"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            px = img.load()
+            for y in range(height):
+                ny = (y / max(1, height)) * 2 * math.pi
+                for x in range(width):
+                    nx = (x / max(1, width)) * 2 * math.pi
+                    v = (math.sin(nx + theta) + math.sin(ny - theta) + math.sin(nx + ny + theta)) / 3.0
+                    hue = (0.55 + 0.25 * v) % 1.0
+                    r, g, b = colorsys.hsv_to_rgb(hue, 0.95, 0.9)
+                    px[x, y] = (int(r * 255), int(g * 255), int(b * 255))
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class ScannerPreset(PresetEffect):
+    id = "scanner"
+    name = "Knight Scanner"
+    description = "Sweeping red laser beam with glowing trail"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            cx = (0.5 - 0.45 * math.cos(theta)) * (width - 1)
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            px = img.load()
+            y0, y1 = max(1, height // 4), min(height - 1, (height * 3) // 4)
+            for x in range(width):
+                dist = abs(x - cx)
+                if dist < 9:
+                    intensity = max(0.0, 1.0 - dist / 9.0) ** 1.6
+                    r = int(255 * intensity)
+                    g = int(45 * intensity * intensity)
+                    for y in range(y0, y1):
+                        px[x, y] = (r, g, 0)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class ConfettiPreset(PresetEffect):
+    id = "confetti"
+    name = "Party Confetti"
+    description = "Colorful falling celebration confetti"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        rng = random.Random(77)
+        num_frames = 32
+        palette = [
+            (255, 59, 48), (255, 149, 0), (255, 230, 0),
+            (34, 197, 94), (56, 189, 248), (168, 85, 247), (255, 77, 166),
+        ]
+        pieces = [
+            (rng.randrange(width), rng.randrange(height), rng.choice((1, 2)), rng.choice(palette), rng.randrange(num_frames))
+            for _ in range(max(24, (width * height) // 30))
+        ]
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            frac = t / num_frames
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            px = img.load()
+            for x0, y0, loops, col, ph in pieces:
+                y = int(round(y0 + frac * height * loops)) % height
+                x = (x0 + int(round(math.sin(2 * math.pi * ((t + ph) / num_frames))))) % width
+                px[x, y] = col
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class PacChompPreset(PresetEffect):
+    id = "pacman"
+    name = "Pac-Chomp"
+    description = "Yellow chomper & ghost racing across the strip"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 32
+        frames: list[Image.Image] = []
+        mid_y = height // 2
+        r = max(3, min(5, height // 3))
+        for t in range(num_frames):
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            px_x = int(round((t / num_frames) * width)) % width
+            gx = (px_x - 16) % width
+            # Dots
+            for dx in range(4, width, 6):
+                draw.rectangle([dx, mid_y, dx + 1, mid_y + 1], fill=(255, 210, 150))
+            # Pac-Man (with wrap-around copies so seam is seamless)
+            mouth_open = (t % 4) in (0, 1)
+            for ox in (px_x, px_x - width, px_x + width):
+                if -r <= ox <= width + r:
+                    draw.ellipse([ox - r, mid_y - r, ox + r, mid_y + r], fill=(255, 225, 0))
+                    if mouth_open:
+                        draw.polygon([(ox, mid_y), (ox + r + 1, mid_y - r + 1), (ox + r + 1, mid_y + r - 1)], fill=(0, 0, 0))
+            # Cyan Ghost
+            for ox in (gx, gx - width, gx + width):
+                if -r <= ox <= width + r:
+                    draw.rounded_rectangle([ox - r + 1, mid_y - r, ox + r - 1, mid_y + r], radius=2, fill=(0, 220, 255))
+                    draw.point([(ox - 1, mid_y - 1), (ox + 1, mid_y - 1)], fill=(255, 255, 255))
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class AuroraPreset(PresetEffect):
+    id = "aurora"
+    name = "Northern Lights"
+    description = "Shimmering green, teal & violet aurora curtains"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            img = Image.new("RGB", (width, height), (0, 4, 12))
+            px = img.load()
+            for x in range(width):
+                nx = (x / max(1, width)) * 2 * math.pi
+                curtain = 0.5 + 0.5 * math.sin(nx * 2 + theta) * math.cos(nx - theta)
+                for y in range(height):
+                    vert = 1.0 - abs((y / max(1, height - 1)) - (0.35 + 0.25 * math.sin(nx + theta))) * 1.7
+                    glow = max(0.0, curtain * vert)
+                    if glow > 0.05:
+                        r = int(min(255, 110 * glow * (0.5 + 0.5 * math.sin(nx + theta))))
+                        g = int(min(255, 240 * glow))
+                        b = int(min(255, 190 * glow))
+                        px[x, y] = (r, g, b)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
 class PresetEffectFactory:
     """Registry of all built-in procedural animation presets."""
 
@@ -267,6 +438,12 @@ class PresetEffectFactory:
             EqualizerPreset(),
             HeartbeatPreset(),
             BlinkingEyesPreset(),
+            OceanWavesPreset(),
+            PlasmaPreset(),
+            ScannerPreset(),
+            ConfettiPreset(),
+            PacChompPreset(),
+            AuroraPreset(),
         )
     }
 
