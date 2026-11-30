@@ -6,7 +6,7 @@ import json
 import threading
 import webbrowser
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 
 from controller import BleController, parse_hex_color
 from presets import PresetEffectFactory
@@ -241,6 +241,21 @@ def api_image_pan():
 @app.get("/api/presets")
 def api_list_presets():
     return jsonify({"ok": True, "presets": PresetEffectFactory.list_presets()})
+
+
+_PRESET_THUMB_CACHE: dict[str, bytes] = {}
+
+
+@app.get("/api/preset/<preset_id>/thumb.gif")
+def api_preset_thumb(preset_id: str):
+    try:
+        if preset_id not in _PRESET_THUMB_CACHE:
+            fs = PresetEffectFactory.get(preset_id).render(64, 16, speed=55)
+            gif_bytes, _ = fs.to_gif_bytes(orientation=0, colors=64)
+            _PRESET_THUMB_CACHE[preset_id] = gif_bytes
+        return Response(_PRESET_THUMB_CACHE[preset_id], mimetype="image/gif")
+    except Exception as exc:
+        return api_error(exc, 404)
 
 
 @app.post("/api/preview/preset")

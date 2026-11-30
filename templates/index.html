@@ -1069,7 +1069,7 @@
         const card = document.createElement("div");
         card.className = "preset-card" + (p.id === selectedPresetId ? " active" : "");
         card.dataset.pid = p.id;
-        card.innerHTML = `<strong>${p.name}</strong><small>${p.description}</small>`;
+        card.innerHTML = `<img src="/api/preset/${p.id}/thumb.gif" alt="${p.name}" loading="lazy" style="width:100%;height:42px;object-fit:contain;image-rendering:pixelated;background:#000;border-radius:6px;border:1px solid #222;" /><strong>${p.name}</strong><small>${p.description}</small>`;
         card.onclick = () => selectAndPreviewPreset(p.id);
         grid.appendChild(card);
       });

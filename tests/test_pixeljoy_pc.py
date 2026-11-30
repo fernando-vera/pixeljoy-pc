@@ -293,6 +293,10 @@ class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
     def test_studio_flask_endpoints(self) -> None:
         client = web_app.app.test_client()
         self.assertEqual(client.get("/api/presets").status_code, 200)
+        thumb = client.get("/api/preset/pacman/thumb.gif")
+        self.assertEqual(thumb.status_code, 200)
+        self.assertEqual(thumb.mimetype, "image/gif")
+        self.assertTrue(thumb.data.startswith(b"GIF8"))
         prev = client.post("/api/preview/preset", json={"preset_id": "rainbow", "speed": 50})
         self.assertEqual(prev.status_code, 200)
         self.assertGreater(len(prev.get_json()["frames"]), 1)
