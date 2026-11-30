@@ -134,6 +134,59 @@ def render_scrolling_text_gif(
     return buf.getvalue(), gif_speed
 
 
+def render_pan_gif(
+    raw_bytes: bytes,
+    start_rect: tuple[float, float, float, float],
+    end_rect: tuple[float, float, float, float],
+    logical_w: int,
+    logical_h: int,
+    steps: int = 20,
+    bounce: bool = True,
+    speed: int = 45,
+    orientation: int = 0,
+) -> tuple[bytes, int]:
+    """Render an animated GIF panning/zooming between start_rect and end_rect."""
+    src = Image.open(io.BytesIO(raw_bytes))
+    src = ImageOps.exif_transpose(src).convert("RGB")
+    n = max(2, min(40, int(steps)))
+    sx0, sy0, sw0, sh0 = start_rect
+    sx1, sy1, sw1, sh1 = end_rect
+
+    frames: list[Image.Image] = []
+    for i in range(n):
+        t = i / (n - 1)
+        x = sx0 + (sx1 - sx0) * t
+        y = sy0 + (sy1 - sy0) * t
+        w = max(1.0, sw0 + (sw1 - sw0) * t)
+        h = max(1.0, sh0 + (sh1 - sh0) * t)
+        cropped = src.transform(
+            (logical_w, logical_h),
+            Image.Transform.EXTENT,
+            (x, y, x + w, y + h),
+            resample=Image.Resampling.BICUBIC,
+        )
+        frames.append(_orient_image(cropped, orientation).convert("P", palette=Image.ADAPTIVE, colors=64))
+
+    if bounce and len(frames) > 2:
+        frames = frames + frames[-2:0:-1]
+
+    clamped = max(0, min(100, int(speed)))
+    duration_ms = int(160 - (clamped / 100.0) * 130)
+    gif_speed = int(200 + (clamped / 100.0) * 750)
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=duration_ms,
+        loop=0,
+        disposal=2,
+    )
+    return buf.getvalue(), gif_speed
+
+
 class BleController:
     """Manages a persistent PixelJoy BLE session on a dedicated asyncio thread."""
 
@@ -348,6 +401,30 @@ class BleController:
         png = P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
         await pj.show_png(png)
 
+    async def _show_pan_gif(
+        self,
+        raw_bytes: bytes,
+        start_rect: tuple[float, float, float, float],
+        end_rect: tuple[float, float, float, float],
+        steps: int,
+        bounce: bool,
+        speed: int,
+    ) -> None:
+        pj = self._require_panel()
+        lw, lh = self.logical_size()
+        gif_bytes, gif_speed = render_pan_gif(
+            raw_bytes=raw_bytes,
+            start_rect=start_rect,
+            end_rect=end_rect,
+            logical_w=lw,
+            logical_h=lh,
+            steps=steps,
+            bounce=bounce,
+            speed=speed,
+            orientation=self.orientation,
+        )
+        await pj.show_gif(gif_bytes, speed=gif_speed)
+
     # Synchronous convenience wrappers for Flask & MCP tools
     def scan(self, show_all: bool = False) -> list[dict[str, Any]]:
         return self.run(self._scan(show_all=show_all), timeout=15.0)
@@ -393,3 +470,14 @@ class BleController:
 
     def show_image(self, raw_bytes: bytes, filename: str, fit: str) -> None:
         self.run(self._show_image(raw_bytes, filename, fit), timeout=25.0)
+
+    def show_pan_gif(
+        self,
+        raw_bytes: bytes,
+        start_rect: tuple[float, float, float, float],
+        end_rect: tuple[float, float, float, float],
+        steps: int = 20,
+        bounce: bool = True,
+        speed: int = 45,
+    ) -> None:
+        self.run(self._show_pan_gif(raw_bytes, start_rect, end_rect, steps, bounce, speed), timeout=35.0)

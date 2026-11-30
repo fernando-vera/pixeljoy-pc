@@ -6,6 +6,7 @@ import threading
 import webbrowser
 
 from flask import Flask, jsonify, render_template, request
+import json
 
 from controller import BleController, parse_hex_color
 
@@ -153,6 +154,25 @@ def api_image():
     fit = request.form.get("fit", "contain")
     try:
         ble.show_image(f.read(), f.filename or "img.png", fit)
+        return jsonify({"ok": True})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/image-pan")
+def api_image_pan():
+    if "file" not in request.files:
+        return api_error(ValueError("Missing image file"))
+    f = request.files["file"]
+    try:
+        start_rect = tuple(float(v) for v in json.loads(request.form["start_rect"]))
+        end_rect = tuple(float(v) for v in json.loads(request.form["end_rect"]))
+        if len(start_rect) != 4 or len(end_rect) != 4:
+            raise ValueError("start_rect and end_rect must have 4 numbers [x, y, w, h]")
+        steps = int(request.form.get("steps", 20))
+        bounce = request.form.get("bounce", "true").lower() in ("1", "true", "yes")
+        speed = int(request.form.get("speed", 45))
+        ble.show_pan_gif(f.read(), start_rect, end_rect, steps=steps, bounce=bounce, speed=speed)
         return jsonify({"ok": True})
     except Exception as exc:
         return api_error(exc)

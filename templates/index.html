@@ -191,7 +191,7 @@
     </div>
 
     <div class="card">
-      <h2>6. Upload Image or GIF (Interactive Crop)</h2>
+      <h2>6. Upload Image or GIF (Interactive Crop &amp; Pan GIF)</h2>
       <div class="row">
         <input id="imageFile" type="file" accept="image/*" onchange="loadCropImage(event)" />
         <button id="sendCropBtn" onclick="sendCroppedImage()" disabled>Send Cropped Frame</button>
@@ -205,10 +205,23 @@
             <input id="cropZoom" type="range" min="10" max="400" value="100"
                    oninput="onZoomChange(this.value)" style="flex:1;" />
           </div>
-          <div class="hint">Drag image to pan, use Zoom slider (or mouse wheel) to select the crop area.</div>
+          <div class="row" style="margin-top:8px;">
+            <button id="setStartBtn" class="secondary" onclick="setPanPoint('start')">Set Start</button>
+            <button id="setEndBtn" class="secondary" onclick="setPanPoint('end')">Set End</button>
+            <label>Steps <input id="panSteps" type="number" min="4" max="40" value="20" style="width:60px;"></label>
+            <label>Speed <input id="panSpeed" type="number" min="0" max="100" value="45" style="width:60px;"></label>
+            <label><input id="panBounce" type="checkbox" checked> Bounce</label>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button id="previewPanBtn" class="secondary" onclick="togglePanPreview()" disabled>Live Preview Pan</button>
+            <button id="sendPanBtn" onclick="sendPanGif()" disabled>Send Panning GIF</button>
+          </div>
+          <div class="hint">Drag image to pan, use Zoom slider/wheel, then Set Start &amp; Set End to animate between two regions.</div>
         </div>
         <div class="crop-box-wrap">
-          <div style="font-size:0.85rem; color:var(--muted); margin-bottom:6px;">LED Preview (<span id="previewDims">64×16</span>)</div>
+          <div style="font-size:0.85rem; color:var(--muted); margin-bottom:6px;">
+            LED Preview (<span id="previewDims">64×16</span>) <span id="previewModeLabel" style="color:var(--accent);"></span>
+          </div>
           <canvas id="cropPreview"></canvas>
         </div>
       </div>
@@ -370,14 +383,100 @@
     let panX = 0, panY = 0;
     let panning = false, lastPanX = 0, lastPanY = 0;
     let croppedGrid = null;
+    let panStartRect = null;
+    let panEndRect = null;
+    let panPreviewTimer = null;
+    let panPreviewStep = 0;
     const cropSource = document.getElementById("cropSource");
     const cropSrcCtx = cropSource.getContext("2d");
     const cropPreview = document.getElementById("cropPreview");
     const cropPrevCtx = cropPreview.getContext("2d");
 
+    function stopPanPreview() {
+      if (panPreviewTimer) {
+        clearInterval(panPreviewTimer);
+        panPreviewTimer = null;
+      }
+      document.getElementById("previewPanBtn").classList.remove("active");
+      document.getElementById("previewModeLabel").textContent = "";
+    }
+
+    function currentSrcRect() {
+      const box = getCropBox();
+      return [
+        (box.x - panX) / cropZoom,
+        (box.y - panY) / cropZoom,
+        box.w / cropZoom,
+        box.h / cropZoom,
+      ];
+    }
+
+    function setPanPoint(which) {
+      if (!cropImg) return;
+      const rect = currentSrcRect();
+      if (which === "start") {
+        panStartRect = rect;
+        document.getElementById("setStartBtn").classList.add("active");
+        logMsg("Pan Start position saved.");
+      } else {
+        panEndRect = rect;
+        document.getElementById("setEndBtn").classList.add("active");
+        logMsg("Pan End position saved.");
+      }
+      const ready = Boolean(panStartRect && panEndRect);
+      document.getElementById("previewPanBtn").disabled = !ready;
+      document.getElementById("sendPanBtn").disabled = !ready;
+      renderCropViews();
+      if (ready) startPanPreview();
+    }
+
+    function togglePanPreview() {
+      if (panPreviewTimer) {
+        stopPanPreview();
+        renderCropViews();
+      } else {
+        startPanPreview();
+      }
+    }
+
+    function startPanPreview() {
+      if (!cropImg || !panStartRect || !panEndRect) return;
+      stopPanPreview();
+      panPreviewStep = 0;
+      document.getElementById("previewPanBtn").classList.add("active");
+      document.getElementById("previewModeLabel").textContent = "— Live Pan Preview";
+      const speed = Number(document.getElementById("panSpeed").value);
+      const delayMs = Math.round(160 - (Math.max(0, Math.min(100, speed)) / 100) * 130);
+
+      panPreviewTimer = setInterval(() => {
+        const steps = Math.max(2, Math.min(40, Number(document.getElementById("panSteps").value)));
+        const bounce = document.getElementById("panBounce").checked;
+        const total = bounce ? Math.max(2, steps * 2 - 2) : steps;
+        const idx = panPreviewStep % total;
+        const stepIdx = idx < steps ? idx : (total - idx);
+        const t = steps > 1 ? stepIdx / (steps - 1) : 0;
+        const rect = [
+          panStartRect[0] + (panEndRect[0] - panStartRect[0]) * t,
+          panStartRect[1] + (panEndRect[1] - panStartRect[1]) * t,
+          panStartRect[2] + (panEndRect[2] - panStartRect[2]) * t,
+          panStartRect[3] + (panEndRect[3] - panStartRect[3]) * t,
+        ];
+        drawLedPreviewFromRect(rect);
+        panPreviewStep++;
+      }, delayMs);
+    }
+
     function loadCropImage(ev) {
       const file = ev.target.files[0];
       if (!file) return;
+      stopPanPreview();
+      panStartRect = null;
+      panEndRect = null;
+      document.getElementById("setStartBtn").classList.remove("active");
+      document.getElementById("setEndBtn").classList.remove("active");
+      document.getElementById("previewPanBtn").disabled = true;
+      document.getElementById("sendPanBtn").disabled = true;
+
       const isGif = file.name.toLowerCase().endsWith(".gif");
       document.getElementById("sendGifBtn").style.display = isGif ? "inline-block" : "none";
 
@@ -386,7 +485,6 @@
         const img = new Image();
         img.onload = () => {
           cropImg = img;
-          // Fit image nicely into crop box initially
           const box = getCropBox();
           const fitScale = Math.max(box.w / img.width, box.h / img.height);
           cropZoom = fitScale;
@@ -419,6 +517,7 @@
 
     function onZoomChange(val) {
       if (!cropImg) return;
+      stopPanPreview();
       const oldZoom = cropZoom;
       cropZoom = Number(val) / 100;
       document.getElementById("zoomVal").textContent = val;
@@ -430,6 +529,7 @@
 
     cropSource.addEventListener("mousedown", e => {
       if (!cropImg) return;
+      stopPanPreview();
       panning = true; lastPanX = e.clientX; lastPanY = e.clientY;
     });
     window.addEventListener("mouseup", () => { panning = false; });
@@ -449,38 +549,33 @@
       onZoomChange(next);
     }, { passive: false });
 
-    function renderCropViews() {
-      if (!cropImg) return;
-      const sw = cropSource.width, sh = cropSource.height;
-      cropSrcCtx.fillStyle = "#07080c";
-      cropSrcCtx.fillRect(0, 0, sw, sh);
-      cropSrcCtx.drawImage(cropImg, panX, panY, cropImg.width * cropZoom, cropImg.height * cropZoom);
-
-      const box = getCropBox();
-      // Dim outside crop box
-      cropSrcCtx.fillStyle = "rgba(0,0,0,0.58)";
-      cropSrcCtx.fillRect(0, 0, sw, box.y);
-      cropSrcCtx.fillRect(0, box.y + box.h, sw, sh - (box.y + box.h));
-      cropSrcCtx.fillRect(0, box.y, box.x, box.h);
-      cropSrcCtx.fillRect(box.x + box.w, box.y, sw - (box.x + box.w), box.h);
-      cropSrcCtx.strokeStyle = "#38bdf8";
+    function drawSavedMarker(rect, color, label) {
+      if (!rect) return;
+      const x = panX + rect[0] * cropZoom;
+      const y = panY + rect[1] * cropZoom;
+      const w = rect[2] * cropZoom;
+      const h = rect[3] * cropZoom;
+      cropSrcCtx.save();
+      cropSrcCtx.strokeStyle = color;
       cropSrcCtx.lineWidth = 2;
-      cropSrcCtx.strokeRect(box.x, box.y, box.w, box.h);
+      cropSrcCtx.setLineDash([5, 4]);
+      cropSrcCtx.strokeRect(x, y, w, h);
+      cropSrcCtx.fillStyle = color;
+      cropSrcCtx.font = "11px sans-serif";
+      cropSrcCtx.fillText(label, x + 4, y + 12);
+      cropSrcCtx.restore();
+    }
 
-      // Sample cropped region into W x H offscreen canvas
+    function drawLedPreviewFromRect(rect) {
       const off = document.createElement("canvas");
       off.width = W; off.height = H;
       const octx = off.getContext("2d");
       octx.fillStyle = "#000";
       octx.fillRect(0, 0, W, H);
-      const sx = (box.x - panX) / cropZoom;
-      const sy = (box.y - panY) / cropZoom;
-      const sWidth = box.w / cropZoom;
-      const sHeight = box.h / cropZoom;
-      octx.drawImage(cropImg, sx, sy, sWidth, sHeight, 0, 0, W, H);
+      octx.drawImage(cropImg, rect[0], rect[1], rect[2], rect[3], 0, 0, W, H);
 
       const imgData = octx.getImageData(0, 0, W, H).data;
-      croppedGrid = [];
+      const gridOut = [];
       const pScale = W > H ? 5 : 4;
       cropPreview.width = W * pScale;
       cropPreview.height = H * pScale;
@@ -496,8 +591,50 @@
           cropPrevCtx.fillStyle = `rgb(${r},${g},${b})`;
           cropPrevCtx.fillRect(x * pScale, y * pScale, pScale - 1, pScale - 1);
         }
-        croppedGrid.push(row);
+        gridOut.push(row);
       }
+      return gridOut;
+    }
+
+    function renderCropViews() {
+      if (!cropImg) return;
+      const sw = cropSource.width, sh = cropSource.height;
+      cropSrcCtx.fillStyle = "#07080c";
+      cropSrcCtx.fillRect(0, 0, sw, sh);
+      cropSrcCtx.drawImage(cropImg, panX, panY, cropImg.width * cropZoom, cropImg.height * cropZoom);
+
+      const box = getCropBox();
+      cropSrcCtx.fillStyle = "rgba(0,0,0,0.58)";
+      cropSrcCtx.fillRect(0, 0, sw, box.y);
+      cropSrcCtx.fillRect(0, box.y + box.h, sw, sh - (box.y + box.h));
+      cropSrcCtx.fillRect(0, box.y, box.x, box.h);
+      cropSrcCtx.fillRect(box.x + box.w, box.y, sw - (box.x + box.w), box.h);
+      drawSavedMarker(panStartRect, "#22c55e", "START");
+      drawSavedMarker(panEndRect, "#f59e0b", "END");
+      cropSrcCtx.strokeStyle = "#38bdf8";
+      cropSrcCtx.lineWidth = 2;
+      cropSrcCtx.strokeRect(box.x, box.y, box.w, box.h);
+
+      croppedGrid = drawLedPreviewFromRect(currentSrcRect());
+    }
+
+    async function sendPanGif() {
+      const file = document.getElementById("imageFile").files[0];
+      if (!file || !panStartRect || !panEndRect) return logMsg("Set both Start and End positions first.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("start_rect", JSON.stringify(panStartRect));
+      fd.append("end_rect", JSON.stringify(panEndRect));
+      fd.append("steps", document.getElementById("panSteps").value);
+      fd.append("bounce", document.getElementById("panBounce").checked);
+      fd.append("speed", document.getElementById("panSpeed").value);
+      logMsg("Building & uploading panning GIF...");
+      try {
+        const res = await fetch("/api/image-pan", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Upload failed");
+        logMsg("Panning GIF sent to screen!");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
     async function sendCroppedImage() {
