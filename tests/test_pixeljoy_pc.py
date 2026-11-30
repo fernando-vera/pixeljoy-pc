@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import ai_animator
 import app as web_app
 import controller as C
 import mcp_server
@@ -458,6 +459,34 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
         self.assertEqual(len(gres.get_json()["frames"]), 1)
         dres = client.delete("/api/sprites/unit_test_beach")
         self.assertEqual(dres.status_code, 200)
+
+    def test_ai_animator_sandbox_and_endpoint(self) -> None:
+        img = Image.new("RGB", (64, 16), (0, 0, 0))
+        img.putpixel((10, 5), (255, 80, 160))
+        self.assertIn("rgb(", ai_animator.summarize_drawing(img))
+
+        good_code = (
+            "```python\n"
+            "def render_frame(base_img, t, num_frames, w, h):\n"
+            "    out = base_img.copy()\n"
+            "    out.putpixel((t % w, 0), (0, 255, 100))\n"
+            "    return out\n"
+            "```"
+        )
+        extracted = ai_animator.extract_python_code(good_code)
+        frames = ai_animator.execute_frame_script(extracted, img, 64, 16, num_frames=4)
+        self.assertEqual(len(frames), 4)
+        self.assertEqual(frames[2][0][2], [0, 255, 100])
+
+        # Sandbox blocks imports
+        with self.assertRaises(ValueError):
+            ai_animator.execute_frame_script("import os\ndef render_frame(b,t,n,w,h): return b", img, 64, 16, 2)
+
+        client = web_app.app.test_client()
+        with patch.object(ai_animator, "call_claude_cli", return_value=good_code):
+            res = client.post("/api/animation/ai", json={"prompt": "sparkle", "mode": "generate", "frames": 4})
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(len(res.get_json()["frames"]), 4)
 
 
 if __name__ == "__main__":

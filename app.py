@@ -11,6 +11,7 @@ from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
 
+from ai_animator import ai_generate_or_animate
 from controller import BleController, auto_animate_grid, grids_to_frame_set, parse_hex_color, render_scoreboard_frame
 from presets import PresetEffectFactory
 from runners import ScenePlayer, TimerRunner
@@ -306,6 +307,21 @@ def api_animation_auto():
     lw, lh = ble.logical_size()
     frames = auto_animate_grid(grid, style=style, logical_w=lw, logical_h=lh, num_frames=num_frames)
     return jsonify({"ok": True, "style": style, "frames": frames})
+
+
+@app.post("/api/animation/ai")
+def api_animation_ai():
+    body = request.get_json(silent=True) or {}
+    prompt = str(body.get("prompt", "")).strip()
+    mode = "animate" if str(body.get("mode", "generate")).lower() == "animate" else "generate"
+    grid = body.get("grid") if mode == "animate" else None
+    num_frames = int(body.get("frames", 16))
+    lw, lh = ble.logical_size()
+    try:
+        res = ai_generate_or_animate(prompt, mode=mode, base_grid=grid, width=lw, height=lh, num_frames=num_frames)
+        return jsonify({"ok": True, **res})
+    except Exception as exc:
+        return api_error(exc, 500)
 
 
 # --- Local Saved Sprite Library (shared across LAN devices) ---

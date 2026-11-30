@@ -1,0 +1,208 @@
+"""Claude CLI-powered AI pixel-art generator and drawing animator."""
+
+from __future__ import annotations
+
+import colorsys
+import math
+import random
+import re
+import shutil
+import subprocess
+from collections import defaultdict
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+SAFE_BUILTINS: dict[str, Any] = {
+    "abs": abs,
+    "all": all,
+    "any": any,
+    "bool": bool,
+    "dict": dict,
+    "enumerate": enumerate,
+    "float": float,
+    "int": int,
+    "isinstance": isinstance,
+    "len": len,
+    "list": list,
+    "max": max,
+    "min": min,
+    "pow": pow,
+    "range": range,
+    "reversed": reversed,
+    "round": round,
+    "set": set,
+    "sorted": sorted,
+    "sum": sum,
+    "tuple": tuple,
+    "zip": zip,
+}
+
+
+def grid_to_image(grid: list[list[list[int]]] | None, width: int, height: int) -> Image.Image:
+    """Convert a 2D [y][x] = [r,g,b] grid into an RGB PIL Image."""
+    img = Image.new("RGB", (width, height), (0, 0, 0))
+    if not grid:
+        return img
+    px = img.load()
+    for y in range(min(height, len(grid))):
+        row = grid[y]
+        for x in range(min(width, len(row))):
+            c = row[x]
+            if len(c) >= 3:
+                px[x, y] = (
+                    max(0, min(255, int(c[0]))),
+                    max(0, min(255, int(c[1]))),
+                    max(0, min(255, int(c[2]))),
+                )
+    return img
+
+
+def image_to_grid(img: Image.Image, width: int, height: int) -> list[list[list[int]]]:
+    rgb = img.convert("RGB")
+    if rgb.size != (width, height):
+        rgb = rgb.resize((width, height), Image.Resampling.NEAREST)
+    px = rgb.load()
+    return [[list(px[x, y]) for x in range(width)] for y in range(height)]
+
+
+def summarize_drawing(img: Image.Image) -> str:
+    """Summarize non-black color regions (bounding boxes & pixel counts) for compact LLM prompts."""
+    w, h = img.size
+    px = img.load()
+    # Quantize slightly to group near-identical shades
+    stats: dict[tuple[int, int, int], list[int]] = {}
+    counts: dict[tuple[int, int, int], int] = defaultdict(int)
+    for y in range(h):
+        for x in range(w):
+            r, g, b = px[x, y]
+            if r + g + b < 20:
+                continue
+            key = ((r // 16) * 16, (g // 16) * 16, (b // 16) * 16)
+            counts[key] += 1
+            if key not in stats:
+                stats[key] = [x, y, x, y]
+            else:
+                b0 = stats[key]
+                b0[0] = min(b0[0], x)
+                b0[1] = min(b0[1], y)
+                b0[2] = max(b0[2], x)
+                b0[3] = max(b0[3], y)
+
+    if not counts:
+        return "(blank canvas)"
+    top = sorted(counts.items(), key=lambda kv: -kv[1])[:8]
+    lines = []
+    for col, cnt in top:
+        x0, y0, x1, y1 = stats[col]
+        lines.append(f"- rgb{col}: x={x0}..{x1}, y={y0}..{y1} ({cnt} px)")
+    return "\n".join(lines)
+
+
+def extract_python_code(raw: str) -> str:
+    """Extract Python source code from a markdown-fenced or plain LLM response."""
+    m = re.search(r"```(?:python|py)?\s*\n(.*?)```", raw, re.DOTALL | re.IGNORECASE)
+    return (m.group(1) if m else raw).strip()
+
+
+def build_prompt(user_prompt: str, mode: str, width: int, height: int, num_frames: int, summary: str) -> str:
+    if mode == "animate":
+        task = (
+            f"Animate the existing {width}x{height} pixel drawing in `base_img` according to the user's request.\n"
+            f"Existing drawing color regions:\n{summary}\n"
+            f"Preserve the original drawing's recognizable shapes and colors while animating it smoothly.\n"
+        )
+    else:
+        task = f"Generate a brand-new {width}x{height} pixel-art animation from scratch matching the user's request.\n"
+
+    return (
+        "You are a pixel-art animation programmer for a 64x16 RGB LED matrix.\n"
+        f"{task}"
+        f"User request: {user_prompt}\n\n"
+        "Output ONLY valid Python code (no explanation) defining ONE function:\n"
+        "def render_frame(base_img, t, num_frames, w, h):\n"
+        "    # base_img: PIL.Image (RGB, size w x h) of the current drawing\n"
+        "    # t: frame index 0 .. num_frames-1 (make it a seamless loop using 2*math.pi*t/num_frames)\n"
+        "    # Available globals: Image, ImageDraw, math, random, colorsys\n"
+        "    # Do NOT import anything or access files/network.\n"
+        "    # Return a PIL.Image (RGB, size w x h).\n"
+    )
+
+
+def execute_frame_script(
+    code: str,
+    base_img: Image.Image,
+    width: int,
+    height: int,
+    num_frames: int = 16,
+) -> list[list[list[list[int]]]]:
+    """Run an LLM-generated render_frame() function inside a restricted namespace."""
+    # Reject obvious escape attempts before exec
+    for forbidden in ("import ", "__", "open(", "eval(", "exec(", "compile(", "getattr(", "setattr("):
+        if forbidden in code:
+            raise ValueError(f"Generated code contained disallowed token: {forbidden.strip()}")
+
+    ns: dict[str, Any] = {
+        "__builtins__": SAFE_BUILTINS,
+        "Image": Image,
+        "ImageDraw": ImageDraw,
+        "math": math,
+        "random": random,
+        "colorsys": colorsys,
+    }
+    exec(code, ns, ns)  # noqa: S102
+    fn = ns.get("render_frame")
+    if not callable(fn):
+        raise ValueError("Generated code did not define render_frame(base_img, t, num_frames, w, h)")
+
+    frames: list[list[list[list[int]]]] = []
+    for t in range(max(2, min(32, int(num_frames)))):
+        res = fn(base_img.copy(), t, num_frames, width, height)
+        if not isinstance(res, Image.Image):
+            raise ValueError("render_frame must return a PIL.Image")
+        frames.append(image_to_grid(res, width, height))
+    return frames
+
+
+def call_claude_cli(prompt: str, model: str = "haiku", timeout: float = 75.0) -> str:
+    """Invoke the locally installed Claude Code CLI using the user's subscription (default: haiku)."""
+    exe = shutil.which("claude")
+    if not exe:
+        raise RuntimeError("`claude` CLI not found in PATH.")
+    cmd = [exe, "-p", prompt, "--output-format", "text"]
+    if model:
+        cmd += ["--model", model]
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        stdin=subprocess.DEVNULL,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"Claude CLI failed (exit {proc.returncode}): {err[:240]}")
+    return proc.stdout.strip()
+
+
+def ai_generate_or_animate(
+    user_prompt: str,
+    mode: str,
+    base_grid: list[list[list[int]]] | None,
+    width: int,
+    height: int,
+    num_frames: int = 16,
+) -> dict[str, Any]:
+    """Generate or animate a pixel-art sequence via Claude CLI."""
+    text = (user_prompt or "").strip()
+    if not text:
+        raise ValueError("Please enter a prompt describing what to generate or animate.")
+    base_img = grid_to_image(base_grid, width, height)
+    summary = summarize_drawing(base_img) if mode == "animate" else ""
+    prompt = build_prompt(text, mode, width, height, num_frames, summary)
+    raw = call_claude_cli(prompt)
+    code = extract_python_code(raw)
+    frames = execute_frame_script(code, base_img, width, height, num_frames=num_frames)
+    return {"frames": frames, "code": code, "mode": mode}
