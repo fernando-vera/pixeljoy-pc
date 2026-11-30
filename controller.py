@@ -1,18 +1,19 @@
-"""Reusable BLE controller and Pillow rendering helpers for PixelJoy panels."""
+"""Object-oriented BLE controller and unified frame rendering pipeline for PixelJoy panels."""
 
 from __future__ import annotations
 
 import asyncio
 import io
+import random
 import threading
-from dataclasses import asdict
+from abc import ABC, abstractmethod
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from pixeljoy import protocol as P
 from pixeljoy.client import Found, PixelJoy, scan as ble_scan
-from pixeljoy.render import render_glyphs
 
 VALID_ORIENTATIONS = (0, 90, 180, 270)
 
@@ -28,7 +29,8 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
         return default
 
 
-def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+def load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    """Load Pillow's default scalable font clamped to a safe minimum size."""
     sz = max(4, size)
     try:
         return ImageFont.load_default(size=sz)
@@ -36,8 +38,8 @@ def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
         return ImageFont.load_default()
 
 
-def _orient_image(img: Image.Image, orientation: int) -> Image.Image:
-    """Rotate a logical-orientation image back to the physical panel coordinates."""
+def orient_image(img: Image.Image, orientation: int) -> Image.Image:
+    """Rotate a logical-orientation image back to physical panel coordinates."""
     deg = orientation % 360
     if deg == 90:
         return img.rotate(-90, expand=True)
@@ -48,23 +50,25 @@ def _orient_image(img: Image.Image, orientation: int) -> Image.Image:
     return img
 
 
-def _draw_crisp_text(
+def draw_crisp_text(
     img: Image.Image,
     pos: tuple[int, int],
     msg: str,
     font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
     color: tuple[int, int, int],
 ) -> None:
+    """Draw 1-bit monochrome hint-aligned text so LED pixels stay sharp."""
     d = ImageDraw.Draw(img)
     d.fontmode = "1"
     d.text(pos, msg, fill=color, font=font)
 
 
-def _split_two_lines(msg: str) -> tuple[str, str] | None:
+def split_two_lines(msg: str) -> tuple[str, str] | None:
+    """Split a multi-word string into two balanced lines."""
     words = msg.split()
     if len(words) < 2:
         return None
-    best = None
+    best: tuple[str, str] | None = None
     best_diff = 10**9
     for i in range(1, len(words)):
         a = " ".join(words[:i])
@@ -76,205 +80,274 @@ def _split_two_lines(msg: str) -> tuple[str, str] | None:
     return best
 
 
-def render_text_png(
-    text: str,
-    logical_w: int,
-    logical_h: int,
-    color: tuple[int, int, int] = (0, 255, 136),
-    bg_color: tuple[int, int, int] = (0, 0, 0),
-    font_size: int = 11,
-    orientation: int = 0,
-    auto_fit: bool = False,
-) -> bytes:
-    """Render centered static text onto a logical frame, then rotate to physical panel."""
-    img = render_text_image(
-        text=text,
-        logical_w=logical_w,
-        logical_h=logical_h,
-        color=color,
-        bg_color=bg_color,
-        font_size=font_size,
-        auto_fit=auto_fit,
-    )
-    phys = _orient_image(img, orientation)
-    px = phys.load()
-    pw, ph = phys.size
-    return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
-
-
-def render_text_image(
-    text: str,
-    logical_w: int,
-    logical_h: int,
-    color: tuple[int, int, int] = (0, 255, 136),
-    bg_color: tuple[int, int, int] = (0, 0, 0),
-    font_size: int = 11,
-    auto_fit: bool = False,
-) -> Image.Image:
-    """Render centered static text onto a (logical_w x logical_h) RGB Image."""
-    img = Image.new("RGB", (logical_w, logical_h), bg_color)
-    draw = ImageDraw.Draw(img)
-    msg = text or " "
-
-    if auto_fit:
-        # 1. Try single line at readable sizes (logical_h down to 10px)
-        chosen_font = None
-        for sz in range(logical_h, 9, -1):
-            candidate = _load_font(sz)
-            b = draw.textbbox((0, 0), msg, font=candidate)
-            if (b[2] - b[0]) <= logical_w - 2 and (b[3] - b[1]) <= logical_h:
-                chosen_font = candidate
-                break
-
-        # 2. If single line won't fit at >= 8px and there are multiple words, wrap to 2 lines
-        lines = _split_two_lines(msg) if chosen_font is None else None
-        if lines is not None:
-            l1, l2 = lines
-            line_max_h = max(6, logical_h // 2)
-            two_font = _load_font(6)
-            for sz in range(line_max_h + 1, 5, -1):
-                cand = _load_font(sz)
-                b1 = draw.textbbox((0, 0), l1, font=cand)
-                b2 = draw.textbbox((0, 0), l2, font=cand)
-                if max(b1[2] - b1[0], b2[2] - b2[0]) <= logical_w - 2 and (b1[3] - b1[1] + b2[3] - b2[1]) <= logical_h - 1:
-                    two_font = cand
-                    break
-            b1 = draw.textbbox((0, 0), l1, font=two_font)
-            b2 = draw.textbbox((0, 0), l2, font=two_font)
-            h1, h2 = b1[3] - b1[1], b2[3] - b2[1]
-            top_pad = max(0, (logical_h - (h1 + h2 + 1)) // 2)
-            x1 = (logical_w - (b1[2] - b1[0])) // 2 - b1[0]
-            y1 = top_pad - b1[1]
-            x2 = (logical_w - (b2[2] - b2[0])) // 2 - b2[0]
-            y2 = top_pad + h1 + 1 - b2[1]
-            _draw_crisp_text(img, (x1, y1), l1, two_font, color)
-            _draw_crisp_text(img, (x2, y2), l2, two_font, color)
-            return img
-
-        if chosen_font is None:
-            for sz in range(9, 3, -1):
-                candidate = _load_font(sz)
-                b = draw.textbbox((0, 0), msg, font=candidate)
-                if (b[2] - b[0]) <= logical_w - 2 and (b[3] - b[1]) <= logical_h:
-                    chosen_font = candidate
-                    break
-        font = chosen_font or _load_font(6)
-    else:
-        font = _load_font(min(logical_h, font_size))
-
-    bbox = draw.textbbox((0, 0), msg, font=font)
-    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    if tw > logical_w and auto_fit:
-        wide = Image.new("RGB", (tw + 2, logical_h), bg_color)
-        wy = (logical_h - th) // 2 - bbox[1]
-        _draw_crisp_text(wide, (1 - bbox[0], wy), msg, font, color)
-        img = wide.resize((logical_w, logical_h), Image.Resampling.BILINEAR)
-    else:
-        x = (logical_w - tw) // 2 - bbox[0]
-        y = (logical_h - th) // 2 - bbox[1]
-        _draw_crisp_text(img, (x, y), msg, font, color)
-    return img
-
-
-def render_scrolling_text_frames(
-    text: str,
-    logical_w: int,
-    logical_h: int,
-    color: tuple[int, int, int] = (0, 255, 136),
-    bg_color: tuple[int, int, int] = (0, 0, 0),
-    font_size: int = 11,
-    direction: str = "left",
-    auto_fit: bool = False,
-) -> list[Image.Image]:
-    """Build logical (logical_w x logical_h) RGB frames for clean looping scroll."""
-    msg = text or " "
-    probe = Image.new("RGB", (1, 1), bg_color)
-    probe_draw = ImageDraw.Draw(probe)
-    probe_draw.fontmode = "1"
-
-    if auto_fit:
-        font = _load_font(min(logical_h, 11))
-        for sz in range(logical_h, 7, -1):
-            cand = _load_font(sz)
-            b = probe_draw.textbbox((0, 0), msg, font=cand)
-            if (b[3] - b[1]) <= logical_h - 2:
-                font = cand
-                break
-    else:
-        font = _load_font(min(logical_h, font_size))
-
-    bbox = probe_draw.textbbox((0, 0), msg, font=font)
-    tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
-
-    gap = max(16, logical_w // 2)
-    strip_w = tw + gap
-    strip = Image.new("RGB", (strip_w, logical_h), bg_color)
-    y = (logical_h - th) // 2 - bbox[1]
-    _draw_crisp_text(strip, (-bbox[0], y), msg, font, color)
-
-    step = 2 if strip_w > 24 else 1
-    offsets = list(range(0, strip_w, step))
-    if direction == "right":
-        offsets = [(-off) % strip_w for off in offsets]
-
-    repeats = (logical_w // strip_w) + 3
-    tiled = Image.new("RGB", (strip_w * repeats, logical_h), bg_color)
-    for r in range(repeats):
-        tiled.paste(strip, (r * strip_w, 0))
-
-    return [tiled.crop((off, 0, off + logical_w, logical_h)) for off in offsets]
-
-
-def render_scrolling_text_gif(
-    text: str,
-    logical_w: int,
-    logical_h: int,
-    color: tuple[int, int, int] = (0, 255, 136),
-    bg_color: tuple[int, int, int] = (0, 0, 0),
-    font_size: int = 11,
-    direction: str = "left",
-    speed: int = 50,
-    orientation: int = 0,
-    auto_fit: bool = False,
-) -> tuple[bytes, int]:
-    """Render clean looping scroll-left or scroll-right text as an animated GIF.
-
-    Returns (gif_bytes, gif_speed_param).
-    """
-    logical_frames = render_scrolling_text_frames(
-        text=text,
-        logical_w=logical_w,
-        logical_h=logical_h,
-        color=color,
-        bg_color=bg_color,
-        font_size=font_size,
-        direction=direction,
-        auto_fit=auto_fit,
-    )
-    frames = [
-        _orient_image(crop, orientation).convert("P", palette=Image.ADAPTIVE, colors=32)
-        for crop in logical_frames
-    ]
-
-    # Map speed 0..100 -> frame delay 140ms..25ms and pixeljoy gif speed 200..950
-    clamped = max(0, min(100, speed))
-    duration_ms = int(140 - (clamped / 100.0) * 115)
+def speed_to_timing(speed: int) -> tuple[int, int]:
+    """Map UI speed (0..100) to (frame_delay_ms, pixeljoy_gif_speed)."""
+    clamped = max(0, min(100, int(speed)))
+    duration_ms = int(160 - (clamped / 100.0) * 130)
     gif_speed = int(200 + (clamped / 100.0) * 750)
-
-    buf = io.BytesIO()
-    frames[0].save(
-        buf,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=duration_ms,
-        loop=0,
-        disposal=2,
-    )
-    return buf.getvalue(), gif_speed
+    return duration_ms, gif_speed
 
 
-def render_pan_gif(
+@dataclass
+class DisplayFrameSet:
+    """Unified output of every renderer: drives both live preview and BLE upload."""
+
+    frames: list[Image.Image]
+    delay_ms: int = 0
+    speed: int = 50
+    label: str = ""
+
+    @property
+    def is_animated(self) -> bool:
+        return len(self.frames) > 1
+
+    def to_preview_payload(self) -> dict[str, Any]:
+        """Serialize logical frames to JSON-friendly RGB grids for the web simulator."""
+        if not self.frames:
+            return {"width": 0, "height": 0, "delay_ms": 0, "frames": [], "label": self.label}
+        lw, lh = self.frames[0].size
+        out_frames = []
+        for im in self.frames:
+            px = im.load()
+            out_frames.append([[list(px[x, y]) for x in range(lw)] for y in range(lh)])
+        return {
+            "width": lw,
+            "height": lh,
+            "delay_ms": self.delay_ms,
+            "label": self.label,
+            "frames": out_frames,
+        }
+
+    def to_png_bytes(self, orientation: int = 0) -> bytes:
+        """Encode the first frame as a panel-oriented PNG."""
+        phys = orient_image(self.frames[0], orientation)
+        px = phys.load()
+        pw, ph = phys.size
+        return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
+
+    def to_gif_bytes(self, orientation: int = 0, colors: int = 32) -> tuple[bytes, int]:
+        """Encode all frames as a panel-oriented looping GIF."""
+        _, gif_speed = speed_to_timing(self.speed)
+        pal_frames = [
+            orient_image(f, orientation).convert("P", palette=Image.ADAPTIVE, colors=colors)
+            for f in self.frames
+        ]
+        buf = io.BytesIO()
+        pal_frames[0].save(
+            buf,
+            format="GIF",
+            save_all=True,
+            append_images=pal_frames[1:],
+            duration=max(20, self.delay_ms),
+            loop=0,
+            disposal=2,
+        )
+        return buf.getvalue(), gif_speed
+
+
+@dataclass(frozen=True)
+class TextRequest:
+    """Parameters for rendering text onto the LED panel."""
+
+    text: str
+    width: int
+    height: int
+    color: tuple[int, int, int] = (0, 255, 136)
+    bg_color: tuple[int, int, int] = (0, 0, 0)
+    font_size: int = 11
+    auto_fit: bool = True
+    speed: int = 40
+
+
+class TextEffect(ABC):
+    """Strategy interface for text rendering modes."""
+
+    label: str = "Text"
+
+    @abstractmethod
+    def render(self, req: TextRequest) -> DisplayFrameSet:
+        """Render a TextRequest into a DisplayFrameSet."""
+
+    @staticmethod
+    def _measure(msg: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont) -> tuple[int, int, int, int]:
+        probe = Image.new("RGB", (1, 1))
+        d = ImageDraw.Draw(probe)
+        d.fontmode = "1"
+        return d.textbbox((0, 0), msg, font=font)
+
+    @classmethod
+    def _pick_height_font(cls, msg: str, req: TextRequest) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+        if not req.auto_fit:
+            return load_font(min(req.height, req.font_size))
+        for sz in range(req.height, 7, -1):
+            cand = load_font(sz)
+            b = cls._measure(msg, cand)
+            if (b[3] - b[1]) <= req.height - 2:
+                return cand
+        return load_font(min(req.height, 11))
+
+    @classmethod
+    def _render_static_image(cls, req: TextRequest) -> Image.Image:
+        img = Image.new("RGB", (req.width, req.height), req.bg_color)
+        msg = req.text or " "
+
+        if req.auto_fit:
+            chosen_font = None
+            for sz in range(req.height, 9, -1):
+                cand = load_font(sz)
+                b = cls._measure(msg, cand)
+                if (b[2] - b[0]) <= req.width - 2 and (b[3] - b[1]) <= req.height:
+                    chosen_font = cand
+                    break
+
+            lines = split_two_lines(msg) if chosen_font is None else None
+            if lines is not None:
+                l1, l2 = lines
+                line_max_h = max(6, req.height // 2)
+                two_font = load_font(6)
+                for sz in range(line_max_h + 1, 5, -1):
+                    cand = load_font(sz)
+                    b1 = cls._measure(l1, cand)
+                    b2 = cls._measure(l2, cand)
+                    if max(b1[2] - b1[0], b2[2] - b2[0]) <= req.width - 2 and (
+                        b1[3] - b1[1] + b2[3] - b2[1]
+                    ) <= req.height - 1:
+                        two_font = cand
+                        break
+                b1 = cls._measure(l1, two_font)
+                b2 = cls._measure(l2, two_font)
+                h1, h2 = b1[3] - b1[1], b2[3] - b2[1]
+                top_pad = max(0, (req.height - (h1 + h2 + 1)) // 2)
+                draw_crisp_text(img, ((req.width - (b1[2] - b1[0])) // 2 - b1[0], top_pad - b1[1]), l1, two_font, req.color)
+                draw_crisp_text(img, ((req.width - (b2[2] - b2[0])) // 2 - b2[0], top_pad + h1 + 1 - b2[1]), l2, two_font, req.color)
+                return img
+
+            if chosen_font is None:
+                for sz in range(9, 3, -1):
+                    cand = load_font(sz)
+                    b = cls._measure(msg, cand)
+                    if (b[2] - b[0]) <= req.width - 2 and (b[3] - b[1]) <= req.height:
+                        chosen_font = cand
+                        break
+            font = chosen_font or load_font(6)
+        else:
+            font = load_font(min(req.height, req.font_size))
+
+        bbox = cls._measure(msg, font)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        if tw > req.width and req.auto_fit:
+            wide = Image.new("RGB", (tw + 2, req.height), req.bg_color)
+            wy = (req.height - th) // 2 - bbox[1]
+            draw_crisp_text(wide, (1 - bbox[0], wy), msg, font, req.color)
+            return wide.resize((req.width, req.height), Image.Resampling.BILINEAR)
+
+        x = (req.width - tw) // 2 - bbox[0]
+        y = (req.height - th) // 2 - bbox[1]
+        draw_crisp_text(img, (x, y), msg, font, req.color)
+        return img
+
+
+class StaticTextEffect(TextEffect):
+    """Mode 0: Centered static text (auto-wraps to 2 lines if needed)."""
+
+    label = "Text (Static)"
+
+    def render(self, req: TextRequest) -> DisplayFrameSet:
+        return DisplayFrameSet(frames=[self._render_static_image(req)], delay_ms=0, speed=req.speed, label=self.label)
+
+
+class ScrollTextEffect(TextEffect):
+    """Modes 1-4: Smooth looping scroll in left, right, up, or down direction."""
+
+    def __init__(self, direction: str) -> None:
+        self.direction = direction
+        self.label = f"Text (Scroll {direction.title()})"
+
+    def render(self, req: TextRequest) -> DisplayFrameSet:
+        delay_ms, _ = speed_to_timing(req.speed)
+        msg = req.text or " "
+
+        if self.direction in ("left", "right"):
+            font = self._pick_height_font(msg, req)
+            bbox = self._measure(msg, font)
+            tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+            gap = max(16, req.width // 2)
+            strip_w = tw + gap
+            strip = Image.new("RGB", (strip_w, req.height), req.bg_color)
+            draw_crisp_text(strip, (-bbox[0], (req.height - th) // 2 - bbox[1]), msg, font, req.color)
+
+            step = 2 if strip_w > 24 else 1
+            offsets = list(range(0, strip_w, step))
+            if self.direction == "right":
+                offsets = [(-off) % strip_w for off in offsets]
+
+            repeats = (req.width // strip_w) + 3
+            tiled = Image.new("RGB", (strip_w * repeats, req.height), req.bg_color)
+            for r in range(repeats):
+                tiled.paste(strip, (r * strip_w, 0))
+            frames = [tiled.crop((off, 0, off + req.width, req.height)) for off in offsets]
+            return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=req.speed, label=self.label)
+
+        # Vertical scroll ("up" or "down") using static/wrapped base image
+        base = self._render_static_image(req)
+        gap_h = max(4, req.height // 2)
+        strip_h = req.height + gap_h
+        tiled = Image.new("RGB", (req.width, strip_h * 2), req.bg_color)
+        tiled.paste(base, (0, 0))
+        tiled.paste(base, (0, strip_h))
+        offsets = list(range(0, strip_h))
+        if self.direction == "down":
+            offsets = [(-off) % strip_h for off in offsets]
+        frames = [tiled.crop((0, off, req.width, off + req.height)) for off in offsets]
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=req.speed, label=self.label)
+
+
+class SnowFlickerTextEffect(TextEffect):
+    """Mode 5: Crisp text with twinkling/falling snow pixels."""
+
+    label = "Text (Snow / Flicker)"
+
+    def render(self, req: TextRequest) -> DisplayFrameSet:
+        base = self._render_static_image(req)
+        delay_ms, _ = speed_to_timing(req.speed)
+        rng = random.Random(42)
+        num_frames = 12
+        flake_count = max(10, (req.width * req.height) // 55)
+        flakes = [(rng.randrange(req.width), rng.randrange(req.height)) for _ in range(flake_count)]
+
+        frames: list[Image.Image] = []
+        for step in range(num_frames):
+            frame = base.copy()
+            px = frame.load()
+            for idx, (fx, fy) in enumerate(flakes):
+                sy = (fy + step + (idx % 3)) % req.height
+                sx = (fx + ((step + idx) % 2)) % req.width
+                # Twinkle only on background pixels so text stays crisp
+                if px[sx, sy] == req.bg_color:
+                    bright = 255 if (idx + step) % 3 == 0 else 150
+                    px[sx, sy] = (bright, bright, bright)
+            frames.append(frame)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=req.speed, label=self.label)
+
+
+class TextEffectFactory:
+    """Registry mapping mode IDs to TextEffect strategies."""
+
+    _REGISTRY: dict[int, TextEffect] = {
+        0: StaticTextEffect(),
+        1: ScrollTextEffect("left"),
+        2: ScrollTextEffect("right"),
+        3: ScrollTextEffect("up"),
+        4: ScrollTextEffect("down"),
+        5: SnowFlickerTextEffect(),
+    }
+
+    @classmethod
+    def create(cls, mode: int) -> TextEffect:
+        return cls._REGISTRY.get(mode, cls._REGISTRY[0])
+
+
+def render_pan_frames(
     raw_bytes: bytes,
     start_rect: tuple[float, float, float, float],
     end_rect: tuple[float, float, float, float],
@@ -283,11 +356,9 @@ def render_pan_gif(
     steps: int = 20,
     bounce: bool = True,
     speed: int = 45,
-    orientation: int = 0,
-) -> tuple[bytes, int]:
-    """Render an animated GIF panning/zooming between start_rect and end_rect."""
-    src = Image.open(io.BytesIO(raw_bytes))
-    src = ImageOps.exif_transpose(src).convert("RGB")
+) -> DisplayFrameSet:
+    """Render a DisplayFrameSet panning/zooming between start_rect and end_rect."""
+    src = ImageOps.exif_transpose(Image.open(io.BytesIO(raw_bytes))).convert("RGB")
     n = max(2, min(40, int(steps)))
     sx0, sy0, sw0, sh0 = start_rect
     sx1, sy1, sw1, sh1 = end_rect
@@ -299,32 +370,18 @@ def render_pan_gif(
         y = sy0 + (sy1 - sy0) * t
         w = max(1.0, sw0 + (sw1 - sw0) * t)
         h = max(1.0, sh0 + (sh1 - sh0) * t)
-        cropped = src.transform(
-            (logical_w, logical_h),
-            Image.Transform.EXTENT,
-            (x, y, x + w, y + h),
-            resample=Image.Resampling.BICUBIC,
+        frames.append(
+            src.transform(
+                (logical_w, logical_h),
+                Image.Transform.EXTENT,
+                (x, y, x + w, y + h),
+                resample=Image.Resampling.BICUBIC,
+            )
         )
-        frames.append(_orient_image(cropped, orientation).convert("P", palette=Image.ADAPTIVE, colors=64))
-
     if bounce and len(frames) > 2:
         frames = frames + frames[-2:0:-1]
-
-    clamped = max(0, min(100, int(speed)))
-    duration_ms = int(160 - (clamped / 100.0) * 130)
-    gif_speed = int(200 + (clamped / 100.0) * 750)
-
-    buf = io.BytesIO()
-    frames[0].save(
-        buf,
-        format="GIF",
-        save_all=True,
-        append_images=frames[1:],
-        duration=duration_ms,
-        loop=0,
-        disposal=2,
-    )
-    return buf.getvalue(), gif_speed
+    delay_ms, _ = speed_to_timing(speed)
+    return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label="Image Pan")
 
 
 class BleController:
@@ -344,7 +401,6 @@ class BleController:
         self._loop.run_forever()
 
     def run(self, coro, timeout: float = 25.0) -> Any:
-        """Execute an async BLE coroutine on the background loop and wait for its result."""
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         return future.result(timeout=timeout)
 
@@ -374,28 +430,59 @@ class BleController:
             "device": self._device_info if self.connected else None,
         }
 
+    def render_text_frames(
+        self,
+        text: str,
+        color: tuple[int, int, int],
+        bg_color: tuple[int, int, int] | None,
+        font_mode: int,
+        speed: int,
+        font_size: int = 11,
+        auto_fit: bool = True,
+    ) -> DisplayFrameSet:
+        """Render any text mode through the unified Strategy pipeline."""
+        lw, lh = self.logical_size()
+        req = TextRequest(
+            text=text,
+            width=lw,
+            height=lh,
+            color=color,
+            bg_color=bg_color or (0, 0, 0),
+            font_size=font_size,
+            auto_fit=auto_fit,
+            speed=speed,
+        )
+        return TextEffectFactory.create(font_mode).render(req)
+
     def _require_panel(self) -> PixelJoy:
         if not self.connected or self._pj is None:
             raise RuntimeError("Not connected to a PixelJoy panel. Scan and connect first.")
         return self._pj
 
+    async def _send_frame_set(self, frame_set: DisplayFrameSet, colors: int = 32) -> None:
+        pj = self._require_panel()
+        if frame_set.is_animated:
+            gif_bytes, gif_speed = frame_set.to_gif_bytes(self.orientation, colors=colors)
+            await pj.show_gif(gif_bytes, speed=gif_speed)
+        else:
+            await pj.show_png(frame_set.to_png_bytes(self.orientation))
+
     async def _scan(self, show_all: bool = False) -> list[dict[str, Any]]:
         found = await ble_scan(timeout=6.0, show_all=show_all)
         self._last_scan = {f.device.address: f for f in found}
-        results = []
-        for f in found:
-            results.append(
-                {
-                    "address": f.device.address,
-                    "name": f.name or "(unnamed)",
-                    "rssi": f.rssi,
-                    "matched": f.model is not None,
-                    "model": f.model.name if f.model else None,
-                    "width": f.model.width if f.model else None,
-                    "height": f.model.height if f.model else None,
-                    "service_uuids": f.service_uuids,
-                }
-            )
+        results = [
+            {
+                "address": f.device.address,
+                "name": f.name or "(unnamed)",
+                "rssi": f.rssi,
+                "matched": f.model is not None,
+                "model": f.model.name if f.model else None,
+                "width": f.model.width if f.model else None,
+                "height": f.model.height if f.model else None,
+                "service_uuids": f.service_uuids,
+            }
+            for f in found
+        ]
         results.sort(key=lambda d: (not d["matched"], -(d["rssi"] or -999)))
         return results
 
@@ -403,20 +490,16 @@ class BleController:
         await self._disconnect()
         target = address.strip()
         found = self._last_scan.get(target) if target else None
-
         if found is None or found.model is None:
-            all_found = await ble_scan(timeout=6.0, show_all=False)
-            for item in all_found:
+            for item in await ble_scan(timeout=6.0, show_all=False):
                 self._last_scan[item.device.address] = item
                 if not target or item.device.address.lower() == target.lower():
                     found = item
                     break
-
         if found is None or found.model is None:
             raise RuntimeError(
                 f"Device {target or '(auto)'} not found as a PixelJoy panel. Check power and close the phone app."
             )
-
         pj = PixelJoy(found.device, found.model)
         await pj.connect()
         fw = await pj.firmware_version()
@@ -452,65 +535,10 @@ class BleController:
     async def _brightness(self, level: int) -> None:
         await self._require_panel().brightness(max(1, min(100, level)))
 
-    async def _show_text(
-        self,
-        text: str,
-        color: tuple[int, int, int],
-        bg_color: tuple[int, int, int] | None,
-        font_mode: int,
-        speed: int,
-        font_size: int = 11,
-        auto_fit: bool = False,
-    ) -> None:
-        pj = self._require_panel()
-        lw, lh = self.logical_size()
-        bg = bg_color or (0, 0, 0)
-        if font_mode == 0:
-            png = render_text_png(
-                text=text,
-                logical_w=lw,
-                logical_h=lh,
-                color=color,
-                bg_color=bg,
-                font_size=font_size,
-                orientation=self.orientation,
-                auto_fit=auto_fit,
-            )
-            await pj.show_png(png)
-            return
-
-        if font_mode in (1, 2):
-            direction = "right" if font_mode == 2 else "left"
-            gif_bytes, gif_speed = render_scrolling_text_gif(
-                text=text,
-                logical_w=lw,
-                logical_h=lh,
-                color=color,
-                bg_color=bg,
-                font_size=font_size,
-                direction=direction,
-                speed=speed,
-                orientation=self.orientation,
-                auto_fit=auto_fit,
-            )
-            await pj.show_gif(gif_bytes, speed=gif_speed)
-            return
-
-        # Firmware text effects (e.g., 3=Scroll Up, 4=Scroll Down, 5=Snow / Flicker)
-        glyphs = render_glyphs(text or " ", height=pj.model.height)
-        style = P.TextStyle(
-            color=color,
-            bg_color=bg_color,
-            font_mode=font_mode,
-            speed=speed,
-        )
-        await pj.show_text(glyphs, style)
-
     async def _show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         await self._require_panel().show_clock(style=style, h24=h24, date=date, color=color)
 
     async def _show_pixels(self, grid: list[list[list[int]]]) -> None:
-        pj = self._require_panel()
         lw, lh = self.logical_size()
         img = Image.new("RGB", (lw, lh), (0, 0, 0))
         px = img.load()
@@ -520,10 +548,7 @@ class BleController:
                 if x < len(src_row) and len(src_row[x]) >= 3:
                     r, g, b = int(src_row[x][0]), int(src_row[x][1]), int(src_row[x][2])
                     px[x, y] = (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
-        phys = _orient_image(img, self.orientation)
-        ppx = phys.load()
-        pw, ph = phys.size
-        await pj.show_png(P.simple_png([[ppx[ix, iy] for ix in range(pw)] for iy in range(ph)]))
+        await self._send_frame_set(DisplayFrameSet(frames=[img]))
 
     async def _show_image(self, raw_bytes: bytes, filename: str, fit: str) -> None:
         pj = self._require_panel()
@@ -538,37 +563,9 @@ class BleController:
             img = ImageOps.fit(img, (lw, lh), Image.LANCZOS)
         else:
             img = img.resize((lw, lh), Image.LANCZOS)
-        phys = _orient_image(img, self.orientation)
-        px = phys.load()
-        pw, ph = phys.size
-        png = P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
-        await pj.show_png(png)
+        await self._send_frame_set(DisplayFrameSet(frames=[img]))
 
-    async def _show_pan_gif(
-        self,
-        raw_bytes: bytes,
-        start_rect: tuple[float, float, float, float],
-        end_rect: tuple[float, float, float, float],
-        steps: int,
-        bounce: bool,
-        speed: int,
-    ) -> None:
-        pj = self._require_panel()
-        lw, lh = self.logical_size()
-        gif_bytes, gif_speed = render_pan_gif(
-            raw_bytes=raw_bytes,
-            start_rect=start_rect,
-            end_rect=end_rect,
-            logical_w=lw,
-            logical_h=lh,
-            steps=steps,
-            bounce=bounce,
-            speed=speed,
-            orientation=self.orientation,
-        )
-        await pj.show_gif(gif_bytes, speed=gif_speed)
-
-    # Synchronous convenience wrappers for Flask & MCP tools
+    # Synchronous convenience wrappers
     def scan(self, show_all: bool = False) -> list[dict[str, Any]]:
         return self.run(self._scan(show_all=show_all), timeout=15.0)
 
@@ -592,20 +589,10 @@ class BleController:
         font_mode: int,
         speed: int,
         font_size: int = 11,
-        auto_fit: bool = False,
+        auto_fit: bool = True,
     ) -> None:
-        self.run(
-            self._show_text(
-                text=text,
-                color=color,
-                bg_color=bg_color,
-                font_mode=font_mode,
-                speed=speed,
-                font_size=font_size,
-                auto_fit=auto_fit,
-            ),
-            timeout=30.0,
-        )
+        frame_set = self.render_text_frames(text, color, bg_color, font_mode, speed, font_size, auto_fit)
+        self.run(self._send_frame_set(frame_set, colors=32), timeout=30.0)
 
     def show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         self.run(self._show_clock(style, h24, date, color))
@@ -625,4 +612,6 @@ class BleController:
         bounce: bool = True,
         speed: int = 45,
     ) -> None:
-        self.run(self._show_pan_gif(raw_bytes, start_rect, end_rect, steps, bounce, speed), timeout=35.0)
+        lw, lh = self.logical_size()
+        frame_set = render_pan_frames(raw_bytes, start_rect, end_rect, lw, lh, steps, bounce, speed)
+        self.run(self._send_frame_set(frame_set, colors=64), timeout=35.0)

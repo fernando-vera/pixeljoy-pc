@@ -884,8 +884,7 @@
             font_mode: mode,
             speed: Number(document.getElementById("textSpeed").value),
           });
-          const label = mode === 0 ? "Text (Static)" : mode === 1 ? "Text (Scroll Left)" : mode === 2 ? "Text (Scroll Right)" : "Text (Firmware Effect)";
-          playSimFrames(data.frames, data.delay_ms, label);
+          playSimFrames(data.frames, data.delay_ms, data.label || "Text");
         } catch (_) {}
       }, delay);
     }
