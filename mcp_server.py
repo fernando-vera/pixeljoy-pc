@@ -1,0 +1,119 @@
+"""MCP server for controlling PixelJoy BLE LED matrix panels (e.g., P0AE_64*16)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from controller import BleController, parse_hex_color
+
+mcp = MCPServer("pixeljoy-pc")
+ble = BleController()
+
+
+def _ensure_connected() -> None:
+    if not ble.connected:
+        ble.connect("")
+
+
+@mcp.tool()
+def scan_panels(show_all: bool = False) -> list[dict[str, Any]]:
+    """Scan for nearby PixelJoy BLE LED matrix panels."""
+    return ble.scan(show_all=show_all)
+
+
+@mcp.tool()
+def connect_panel(address: str = "") -> dict[str, Any]:
+    """Connect to a PixelJoy panel by BLE address, or auto-connect to the first panel found."""
+    return ble.connect(address)
+
+
+@mcp.tool()
+def disconnect_panel() -> dict[str, Any]:
+    """Disconnect from the currently connected PixelJoy panel."""
+    ble.disconnect()
+    return {"ok": True, "connected": False}
+
+
+@mcp.tool()
+def panel_status() -> dict[str, Any]:
+    """Get current BLE connection status, model dimensions, and firmware info."""
+    return ble.status()
+
+
+@mcp.tool()
+def set_power(on: bool) -> dict[str, Any]:
+    """Turn the LED matrix screen on or off."""
+    _ensure_connected()
+    ble.power(on)
+    return {"ok": True, "power": on}
+
+
+@mcp.tool()
+def set_brightness(level: int) -> dict[str, Any]:
+    """Set panel brightness from 1 (dimmest) to 100 (brightest)."""
+    _ensure_connected()
+    clamped = max(1, min(100, level))
+    ble.brightness(clamped)
+    return {"ok": True, "brightness": clamped}
+
+
+@mcp.tool()
+def display_text(
+    text: str,
+    color: str = "#00ff88",
+    bg_color: str = "#000000",
+    font_size: int = 11,
+    scroll: bool = False,
+    speed: int = 20,
+) -> dict[str, Any]:
+    """Display text on the LED matrix.
+
+    When scroll=False (default), renders crisp centered text via Pillow onto the 64x16 frame
+    using font_size (6-16). When scroll=True, uses firmware left-scrolling mode.
+    """
+    _ensure_connected()
+    fg = parse_hex_color(color, (0, 255, 136))
+    bg = parse_hex_color(bg_color, (0, 0, 0))
+    ble.show_text(
+        text=text,
+        color=fg,
+        bg_color=bg if scroll is False or bg != (0, 0, 0) else None,
+        font_mode=1 if scroll else 0,
+        speed=max(0, min(100, speed)),
+        font_size=font_size,
+        use_png_for_static=not scroll,
+    )
+    return {"ok": True, "text": text, "scroll": scroll}
+
+
+@mcp.tool()
+def draw_pixels(pixels: list[list[list[int]]]) -> dict[str, Any]:
+    """Draw a 2D pixel grid [row][col] = [r, g, b] (e.g., 16 rows x 64 cols) on the panel."""
+    _ensure_connected()
+    ble.show_pixels(pixels)
+    return {"ok": True, "rows": len(pixels)}
+
+
+@mcp.tool()
+def set_clock(
+    style: int = 0,
+    h24: bool = True,
+    show_date: bool = False,
+    color: str = "#38bdf8",
+) -> dict[str, Any]:
+    """Switch the panel to built-in clock mode (style 0-9)."""
+    _ensure_connected()
+    clamped_style = max(0, min(9, style))
+    ble.show_clock(
+        style=clamped_style,
+        h24=h24,
+        date=show_date,
+        color=parse_hex_color(color, (56, 189, 248)),
+    )
+    return {"ok": True, "style": clamped_style}
+
+
+if __name__ == "__main__":
+    mcp.run()
