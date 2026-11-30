@@ -147,7 +147,8 @@ class TestFlaskApi(unittest.TestCase):
             self.assertGreaterEqual(len(data["frames"]), 1)
 
     def test_hardware_endpoints_call_controller(self) -> None:
-        with patch.object(web_app.ble, "power") as m_power, \
+        with patch.object(web_app, "_auto_connect_if_needed"), \
+             patch.object(web_app.ble, "power") as m_power, \
              patch.object(web_app.ble, "brightness") as m_bright, \
              patch.object(web_app.ble, "show_text") as m_text, \
              patch.object(web_app.ble, "show_clock") as m_clock, \
@@ -167,7 +168,8 @@ class TestFlaskApi(unittest.TestCase):
         buf = io.BytesIO()
         Image.new("RGB", (100, 100), (255, 0, 0)).save(buf, format="JPEG")
         buf.seek(0)
-        with patch.object(web_app.ble, "show_pan_gif") as m_pan:
+        with patch.object(web_app, "_auto_connect_if_needed"), \
+             patch.object(web_app.ble, "show_pan_gif") as m_pan:
             res = self.client.post(
                 "/api/image-pan",
                 data={
@@ -302,7 +304,8 @@ class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
         self.assertEqual(prev.status_code, 200)
         self.assertGreater(len(prev.get_json()["frames"]), 1)
 
-        with patch.object(web_app.ble, "show_animation") as m_anim:
+        with patch.object(web_app, "_auto_connect_if_needed"), \
+             patch.object(web_app.ble, "show_animation") as m_anim:
             res = client.post("/api/animation", json={"frames": [[[[255, 0, 0]]], [[[0, 255, 0]]]], "speed": 50, "bounce": True})
             self.assertEqual(res.status_code, 200)
             m_anim.assert_called_once()
