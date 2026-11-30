@@ -216,7 +216,7 @@
     <!-- TAB 2: DRAW & ANIMATE (SPRITE STUDIO) -->
     <div id="tab-draw" class="tab-pane">
       <div class="card">
-        <h2>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</h2>
+        <h2><span>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</span></h2>
         <!-- Drawing tools -->
         <div class="row" style="margin-bottom: 10px;">
           <label>Color <input id="brushColor" type="color" value="#ff3b30"></label>
@@ -240,7 +240,7 @@
           <button id="tool-pick" class="secondary" onclick="setDrawTool('pick')">Eyedropper</button>
           <button class="secondary" onclick="undoCanvas()" title="Ctrl+Z">Undo</button>
           <button class="secondary" onclick="redoCanvas()" title="Ctrl+Y">Redo</button>
-          <label><input id="onionSkin" type="checkbox" checked onchange="drawCanvas()"> Onion Skin</label>
+          <label title="Show faint ghost of previous frame while animating"><input id="onionSkin" type="checkbox" onchange="drawCanvas()"> Onion Skin</label>
           <button class="secondary" onclick="shiftFrame(-1,0)" title="Shift Left">←</button>
           <button class="secondary" onclick="shiftFrame(1,0)" title="Shift Right">→</button>
           <button class="secondary" onclick="shiftFrame(0,-1)" title="Shift Up">↑</button>
@@ -428,15 +428,36 @@
     let simTimer = null;
     let textPreviewTimer = null;
 
-    const SWATCHES = ["#ff3b30","#ff9500","#ffcc00","#22c55e","#00ff88","#38bdf8","#2563eb","#a855f7","#ff4da6","#ffffff"];
+    // 16-color Crayola-style LED palette (Black = LED Off, same as Eraser)
+    const SWATCHES = [
+      { hex: "#000000", name: "Black (LED Off)" },
+      { hex: "#ffffff", name: "White" },
+      { hex: "#808080", name: "Gray" },
+      { hex: "#8b4513", name: "Brown" },
+      { hex: "#ff2400", name: "Red" },
+      { hex: "#ff5349", name: "Red-Orange" },
+      { hex: "#ff8c00", name: "Orange" },
+      { hex: "#ffb81c", name: "Yellow-Orange" },
+      { hex: "#ffe600", name: "Yellow" },
+      { hex: "#9acd32", name: "Yellow-Green" },
+      { hex: "#22c55e", name: "Green" },
+      { hex: "#00c4b4", name: "Blue-Green" },
+      { hex: "#38bdf8", name: "Sky Blue" },
+      { hex: "#2563eb", name: "Blue" },
+      { hex: "#8b5cf6", name: "Violet" },
+      { hex: "#ff4da6", name: "Pink" },
+    ];
     (function initSwatches() {
       const bar = document.getElementById("swatchBar");
-      SWATCHES.forEach(hex => {
+      SWATCHES.forEach(({ hex, name }) => {
         const b = document.createElement("button");
         b.className = "swatch";
         b.style.background = hex;
-        b.title = hex;
-        b.onclick = () => { document.getElementById("brushColor").value = hex; if (drawTool === "erase") setDrawTool("draw"); };
+        b.title = `${name} (${hex})`;
+        b.onclick = () => {
+          document.getElementById("brushColor").value = hex;
+          if (drawTool === "erase") setDrawTool("draw");
+        };
         bar.appendChild(b);
       });
     })();
@@ -585,11 +606,13 @@
       }
 
       const radius = size / 2;
-      const baseRgb = erasing
+      const selectedHex = document.getElementById("brushColor").value.toLowerCase();
+      const isBlackOff = erasing || (style !== "rainbow" && selectedHex === "#000000");
+      const baseRgb = isBlackOff
         ? [0, 0, 0]
         : style === "rainbow"
           ? hslToRgb((rainbowHue = (rainbowHue + 0.015) % 1), 1.0, 0.5)
-          : hexToRgb(document.getElementById("brushColor").value);
+          : hexToRgb(selectedHex);
 
       const minX = Math.max(0, Math.floor(cx - radius));
       const maxX = Math.min(W - 1, Math.ceil(cx + radius));
@@ -600,8 +623,10 @@
         for (let px = minX; px <= maxX; px++) {
           const dist = Math.hypot((px + 0.5) - cx, (py + 0.5) - cy);
           if (dist > radius) continue;
-          if (style === "gradient" || erasing) {
-            const strength = style === "gradient" ? Math.max(0.12, 1 - dist / (radius + 0.25)) : 1.0;
+          if (isBlackOff) {
+            g[py][px] = [0, 0, 0];
+          } else if (style === "gradient") {
+            const strength = Math.max(0.12, 1 - dist / (radius + 0.25));
             const cur = g[py][px];
             g[py][px] = [
               Math.round(cur[0] + (baseRgb[0] - cur[0]) * strength),
