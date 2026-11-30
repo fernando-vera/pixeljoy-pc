@@ -495,7 +495,19 @@
         <!-- Live Audio Visualizer -->
         <div class="card">
           <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-mic"/></svg>Live Audio Visualizer (PC Mic)</span></h2>
-          <p class="hint" style="margin-top:0; margin-bottom:10px;">Captures live microphone audio via Web Audio FFT and streams equalizer bars to the simulator &amp; panel.</p>
+          <p class="hint" style="margin-top:0; margin-bottom:10px;">1024-pt FFT mapped to 16 logarithmic frequency bands (like a real EQ) so all bars dance evenly.</p>
+          <div class="row" style="margin-bottom:8px;">
+            <label>Range
+              <select id="audioRange">
+                <option value="music" selected>Music (60 Hz – 12 kHz Log)</option>
+                <option value="voice">Voice (80 Hz – 4 kHz Log)</option>
+              </select>
+            </label>
+            <label>Gain <span id="audioGainVal">1.4</span>×
+              <input id="audioGain" type="range" min="0.5" max="3.0" step="0.1" value="1.4" style="width:72px;"
+                     oninput="document.getElementById('audioGainVal').textContent=Number(this.value).toFixed(1)" />
+            </label>
+          </div>
           <div class="row">
             <button id="audioStartBtn" class="success" onclick="startAudioViz()"><svg class="ic"><use href="#ic-mic"/></svg> Start Mic</button>
             <button id="audioStopBtn" class="danger" onclick="stopAudioViz()" disabled><svg class="ic"><use href="#ic-stop"/></svg> Stop</button>
@@ -1776,29 +1788,66 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    // --- Tab 6: Live Audio Visualizer (Web Audio API Mic FFT) ---
+    // --- Tab 6: Live Audio Visualizer (1024-pt FFT + Logarithmic EQ Bands) ---
     let audioCtx = null, audioStream = null, audioTimer = null, audioBusy = false;
+    function buildLogBands(sampleRate, fftSize, barCount, minHz, maxHz) {
+      const binHz = sampleRate / fftSize;
+      const maxBin = (fftSize / 2) - 1;
+      const bands = [];
+      for (let i = 0; i < barCount; i++) {
+        const f0 = minHz * Math.pow(maxHz / minHz, i / barCount);
+        const f1 = minHz * Math.pow(maxHz / minHz, (i + 1) / barCount);
+        let b0 = Math.max(1, Math.floor(f0 / binHz));
+        let b1 = Math.min(maxBin, Math.max(b0, Math.ceil(f1 / binHz)));
+        // Top band folds in ultra-high sparkle up to 16 kHz for music
+        if (i === barCount - 1 && maxHz >= 10000) {
+          b1 = Math.min(maxBin, Math.ceil(16000 / binHz));
+        }
+        bands.push([b0, b1]);
+      }
+      return bands;
+    }
+
     async function startAudioViz() {
       try {
         audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const src = audioCtx.createMediaStreamSource(audioStream);
         const analyser = audioCtx.createAnalyser();
-        analyser.fftSize = 64;
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.72;
         src.connect(analyser);
         const bins = new Uint8Array(analyser.frequencyBinCount);
         document.getElementById("audioStartBtn").disabled = true;
         document.getElementById("audioStopBtn").disabled = false;
-        showToast("Live Mic Visualizer started");
+        showToast("Live Mic Visualizer started (Log EQ)");
         let lastPanelSend = 0;
+        const barCount = 16;
+
         audioTimer = setInterval(async () => {
           analyser.getByteFrequencyData(bins);
+          const mode = document.getElementById("audioRange").value;
+          const gain = Number(document.getElementById("audioGain").value);
+          const minHz = mode === "voice" ? 80 : 60;
+          const maxHz = mode === "voice" ? 4000 : 12000;
+          const bands = buildLogBands(audioCtx.sampleRate, analyser.fftSize, barCount, minHz, maxHz);
+
           const bars = [];
-          const barCount = 16;
-          const step = Math.max(1, Math.floor(bins.length / barCount));
           for (let i = 0; i < barCount; i++) {
-            bars.push(Math.min(1, (bins[i * step] || 0) / 220));
+            const [b0, b1] = bands[i];
+            let peak = 0, sum = 0;
+            for (let b = b0; b <= b1; b++) {
+              const v = bins[b] || 0;
+              if (v > peak) peak = v;
+              sum += v;
+            }
+            const avg = sum / Math.max(1, b1 - b0 + 1);
+            // Blend average + peak with gentle treble tilt (+3dB/octave compensation)
+            const tilt = 1.0 + (i / barCount) * 0.65;
+            const norm = ((avg * 0.55 + peak * 0.45) / 235) * gain * tilt;
+            bars.push(Math.max(0, Math.min(1, norm)));
           }
+
           // Render locally in simulator immediately
           const fg = makeGrid(W, H);
           const stride = Math.max(2, Math.floor(W / barCount));
@@ -1813,7 +1862,7 @@
             }
           }
           stopSimAnim();
-          renderSimFrame(fg, "Live Mic Audio Visualizer");
+          renderSimFrame(fg, `Live Mic (${mode === "voice" ? "80Hz–4kHz" : "60Hz–12kHz"} Log)`);
           const now = Date.now();
           if (document.getElementById("audioSendPanel").checked && !audioBusy && now - lastPanelSend > 280) {
             lastPanelSend = now;
