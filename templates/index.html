@@ -155,7 +155,7 @@
     /* Dedicated Full-Screen Phone Draw Mode (Procreate-style: max canvas, compact floating dock) */
     #phoneDrawOverlay {
       display: none; position: fixed; inset: 0; z-index: 950;
-      background: #06080c; flex-direction: column;
+      background: #06080c; flex-direction: column; touch-action: none;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     #phoneDrawOverlay.open { display: flex; }
@@ -177,7 +177,7 @@
     .pd-popover.open { display: grid; gap: 8px; }
     .pd-dock {
       display: flex; align-items: center; justify-content: space-between; gap: 5px;
-      padding: 6px 8px; background: rgba(18, 22, 32, 0.96);
+      padding: 6px 8px; background: rgba(18, 22, 32, 0.96); touch-action: manipulation;
       border-top: 1px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch;
     }
     .pd-dock button { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; flex: 0 0 auto; }
@@ -2296,6 +2296,10 @@
 
     function _touchDist(t1, t2) { return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY); }
     function _touchMid(t1, t2) { return { x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 }; }
+
+    const pdOverlay = document.getElementById("phoneDrawOverlay");
+    pdOverlay.addEventListener("gesturestart", e => e.preventDefault(), { passive: false });
+    pdOverlay.addEventListener("gesturechange", e => e.preventDefault(), { passive: false });
 
     pdStage.addEventListener("touchstart", e => {
       if (e.touches.length >= 2) {
