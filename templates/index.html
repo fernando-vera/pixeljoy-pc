@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PixelJoy PC Controller (64×16)</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #181c26;
+      --border: #2a3142;
+      --text: #e6ebf5;
+      --muted: #93a0b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    .wrap { max-width: 980px; margin: 0 auto; display: grid; gap: 16px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .badge {
+      padding: 6px 12px; border-radius: 999px; font-size: 0.85rem;
+      border: 1px solid var(--border); background: var(--panel);
+    }
+    .badge.ok { border-color: var(--ok); color: #86efac; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1rem; color: var(--accent); }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    label { font-size: 0.85rem; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+    input[type="text"], input[type="number"], select {
+      background: #0d1017; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; font-size: 0.9rem;
+    }
+    input[type="text"].wide { flex: 1; min-width: 180px; }
+    button {
+      background: #2563eb; color: #fff; border: none; border-radius: 8px;
+      padding: 8px 14px; font-size: 0.9rem; cursor: pointer; font-weight: 600;
+    }
+    button:hover { filter: brightness(1.1); }
+    button.secondary { background: #2a3142; }
+    button.danger { background: #b91c1c; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .device-list { margin-top: 10px; display: grid; gap: 8px; }
+    .device-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 8px; background: #10131b; border: 1px solid var(--border);
+    }
+    .device-meta { font-size: 0.82rem; color: var(--muted); }
+    .matrix-wrap {
+      overflow-x: auto; padding: 10px; background: #07080c;
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    canvas#matrix {
+      display: block; image-rendering: pixelated; cursor: crosshair;
+      border: 1px solid #222;
+    }
+    #log {
+      font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
+      background: #0b0d13; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; max-height: 150px; overflow-y: auto; white-space: pre-wrap;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>PixelJoy PC Controller</h1>
+      <div id="statusBadge" class="badge">Disconnected</div>
+    </header>
+
+    <div class="card">
+      <h2>1. Bluetooth Connection</h2>
+      <div class="row">
+        <button id="scanBtn" onclick="scanDevices()">Scan BLE</button>
+        <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled>Disconnect</button>
+        <label><input type="checkbox" id="showAll"> Show all BLE devices</label>
+      </div>
+      <div id="devices" class="device-list"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>2. Power &amp; Brightness</h2>
+        <div class="row" style="margin-bottom: 12px;">
+          <button onclick="setPower(true)">Power ON</button>
+          <button class="danger" onclick="setPower(false)">Power OFF</button>
+        </div>
+        <div class="row">
+          <label>Brightness: <span id="brightVal">70</span>%</label>
+          <input id="brightness" type="range" min="1" max="100" value="70"
+                 oninput="document.getElementById('brightVal').textContent=this.value"
+                 onchange="setBrightness(this.value)" style="flex:1;" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Clock Mode</h2>
+        <div class="row">
+          <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:65px;"></label>
+          <label><input id="clock24" type="checkbox" checked> 24h</label>
+          <label><input id="clockDate" type="checkbox"> Date</label>
+          <label>Color <input id="clockColor" type="color" value="#38bdf8"></label>
+          <button onclick="sendClock()">Show Clock</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>4. Send Text</h2>
+      <div class="row">
+        <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." />
+        <label>Color <input id="textColor" type="color" value="#00ff88"></label>
+        <label><input id="useBg" type="checkbox"> BG <input id="bgColor" type="color" value="#000000"></label>
+        <label>Mode
+          <select id="textMode">
+            <option value="0">Static</option>
+            <option value="1" selected>Scroll Left</option>
+            <option value="2">Scroll Right</option>
+            <option value="3">Scroll Up</option>
+            <option value="4">Scroll Down</option>
+            <option value="5">Snow / Flicker</option>
+          </select>
+        </label>
+        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="50" style="width:68px;"></label>
+        <button onclick="sendText()">Send Text</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>5. Live Pixel Canvas (64×16)</h2>
+      <div class="row" style="margin-bottom: 10px;">
+        <label>Brush <input id="brushColor" type="color" value="#ff3b30"></label>
+        <button class="secondary" onclick="eraser=false">Draw</button>
+        <button class="secondary" onclick="eraser=true">Eraser</button>
+        <button class="secondary" onclick="clearGrid()">Clear</button>
+        <button class="secondary" onclick="fillGrid()">Fill</button>
+        <button onclick="sendPixels()">Send Frame to Screen</button>
+      </div>
+      <div class="matrix-wrap">
+        <canvas id="matrix"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>6. Upload Image or GIF</h2>
+      <div class="row">
+        <input id="imageFile" type="file" accept="image/*" />
+        <label>Fit
+          <select id="imageFit">
+            <option value="contain" selected>Contain</option>
+            <option value="cover">Cover</option>
+            <option value="stretch">Stretch</option>
+          </select>
+        </label>
+        <button onclick="uploadImage()">Upload &amp; Display</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Log</h2>
+      <div id="log">Ready. Power the P0AE_64*16 screen and click "Scan BLE".</div>
+    </div>
+  </div>
+
+  <script>
+    let W = 64, H = 16;
+    const SCALE = 12;
+    let eraser = false;
+    let drawing = false;
+    let grid = makeGrid(W, H);
+
+    const canvas = document.getElementById("matrix");
+    const ctx = canvas.getContext("2d");
+
+    function makeGrid(w, h) {
+      return Array.from({ length: h }, () => Array.from({ length: w }, () => [0, 0, 0]));
+    }
+
+    function resizeCanvas(w, h) {
+      W = w; H = h;
+      grid = makeGrid(W, H);
+      canvas.width = W * SCALE;
+      canvas.height = H * SCALE;
+      drawCanvas();
+    }
+
+    function drawCanvas() {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const [r, g, b] = grid[y][x];
+          ctx.fillStyle = (r || g || b) ? `rgb(${r},${g},${b})` : "#141821";
+          ctx.fillRect(x * SCALE + 1, y * SCALE + 1, SCALE - 2, SCALE - 2);
+        }
+      }
+    }
+
+    function hexToRgb(hex) {
+      const s = hex.replace("#", "");
+      return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+    }
+
+    function paintAt(ev, forceErase = false) {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((ev.clientX - rect.left) / SCALE);
+      const y = Math.floor((ev.clientY - rect.top) / SCALE);
+      if (x < 0 || x >= W || y < 0 || y >= H) return;
+      grid[y][x] = (eraser || forceErase) ? [0, 0, 0] : hexToRgb(document.getElementById("brushColor").value);
+      drawCanvas();
+    }
+
+    canvas.addEventListener("contextmenu", e => e.preventDefault());
+    canvas.addEventListener("mousedown", e => { drawing = true; paintAt(e, e.button === 2); });
+    window.addEventListener("mouseup", () => { drawing = false; });
+    canvas.addEventListener("mousemove", e => { if (drawing) paintAt(e, e.buttons === 2); });
+
+    function clearGrid() { grid = makeGrid(W, H); drawCanvas(); }
+    function fillGrid() {
+      const rgb = hexToRgb(document.getElementById("brushColor").value);
+      grid = Array.from({ length: H }, () => Array.from({ length: W }, () => [...rgb]));
+      drawCanvas();
+    }
+
+    function logMsg(msg) {
+      const el = document.getElementById("log");
+      const ts = new Date().toLocaleTimeString();
+      el.textContent = `[${ts}] ${msg}\n` + el.textContent;
+    }
+
+    async function postJson(url, body = {}) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+
+    async function refreshStatus() {
+      const res = await fetch("/api/status");
+      const data = await res.json();
+      const badge = document.getElementById("statusBadge");
+      const disc = document.getElementById("disconnectBtn");
+      if (data.connected && data.device) {
+        badge.textContent = `Connected: ${data.device.name || data.device.model} (${data.device.width}x${data.device.height}, FW ${data.device.firmware})`;
+        badge.classList.add("ok");
+        disc.disabled = false;
+        if (data.device.width && data.device.height && (data.device.width !== W || data.device.height !== H)) {
+          resizeCanvas(data.device.width, data.device.height);
+        }
+      } else {
+        badge.textContent = "Disconnected";
+        badge.classList.remove("ok");
+        disc.disabled = true;
+      }
+    }
+
+    async function scanDevices() {
+      const btn = document.getElementById("scanBtn");
+      btn.disabled = true;
+      logMsg("Scanning BLE (6s)...");
+      try {
+        const data = await postJson("/api/scan", { show_all: document.getElementById("showAll").checked });
+        const list = document.getElementById("devices");
+        list.innerHTML = "";
+        if (!data.devices.length) {
+          logMsg("No devices found. Make sure phone app is closed & panel is powered.");
+          return;
+        }
+        for (const d of data.devices) {
+          const item = document.createElement("div");
+          item.className = "device-item";
+          const info = document.createElement("div");
+          info.innerHTML = `<strong>${d.name}</strong> <span class="device-meta">${d.address} | RSSI ${d.rssi} | ${d.matched ? `${d.model} (${d.width}x${d.height})` : "unmatched"}</span>`;
+          const cbtn = document.createElement("button");
+          cbtn.textContent = "Connect";
+          cbtn.disabled = !d.matched;
+          cbtn.onclick = () => connectDevice(d.address);
+          item.append(info, cbtn);
+          list.append(item);
+        }
+        logMsg(`Scan complete: ${data.devices.length} device(s) found.`);
+      } catch (e) {
+        logMsg(`Scan error: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function connectDevice(address) {
+      logMsg(`Connecting to ${address}...`);
+      try {
+        const data = await postJson("/api/connect", { address });
+        logMsg(`Connected! Model ${data.device.model}, FW ${data.device.firmware}`);
+        await refreshStatus();
+      } catch (e) {
+        logMsg(`Connect error: ${e.message}`);
+      }
+    }
+
+    async function disconnectDevice() {
+      await postJson("/api/disconnect");
+      logMsg("Disconnected.");
+      await refreshStatus();
+    }
+
+    async function setPower(on) {
+      try {
+        await postJson("/api/power", { on });
+        logMsg(`Power -> ${on ? "ON" : "OFF"}`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function setBrightness(level) {
+      try {
+        await postJson("/api/brightness", { level: Number(level) });
+        logMsg(`Brightness -> ${level}%`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function sendText() {
+      try {
+        await postJson("/api/text", {
+          text: document.getElementById("textInput").value,
+          color: document.getElementById("textColor").value,
+          use_bg: document.getElementById("useBg").checked,
+          bg_color: document.getElementById("bgColor").value,
+          font_mode: Number(document.getElementById("textMode").value),
+          speed: Number(document.getElementById("textSpeed").value),
+        });
+        logMsg("Text sent.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function sendClock() {
+      try {
+        await postJson("/api/clock", {
+          style: Number(document.getElementById("clockStyle").value),
+          h24: document.getElementById("clock24").checked,
+          date: document.getElementById("clockDate").checked,
+          color: document.getElementById("clockColor").value,
+        });
+        logMsg("Clock mode sent.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function sendPixels() {
+      try {
+        await postJson("/api/pixels", { grid });
+        logMsg("Pixel frame sent.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function uploadImage() {
+      const file = document.getElementById("imageFile").files[0];
+      if (!file) return logMsg("Choose an image or GIF first.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("fit", document.getElementById("imageFit").value);
+      try {
+        const res = await fetch("/api/image", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Upload failed");
+        logMsg(`Image/GIF "${file.name}" sent.`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    resizeCanvas(W, H);
+    refreshStatus();
+  </script>
+</body>
+</html>
