@@ -43,6 +43,14 @@ def panel_status() -> dict[str, Any]:
 
 
 @mcp.tool()
+def set_orientation(degrees: int) -> dict[str, Any]:
+    """Set screen orientation (0, 90, 180, or 270 degrees clockwise for what is 'up')."""
+    deg = ble.set_orientation(degrees)
+    lw, lh = ble.logical_size()
+    return {"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh}
+
+
+@mcp.tool()
 def set_power(on: bool) -> dict[str, Any]:
     """Turn the LED matrix screen on or off."""
     _ensure_connected()
@@ -66,26 +74,27 @@ def display_text(
     bg_color: str = "#000000",
     font_size: int = 11,
     scroll: bool = False,
-    speed: int = 20,
+    direction: str = "left",
+    speed: int = 40,
 ) -> dict[str, Any]:
     """Display text on the LED matrix.
 
-    When scroll=False (default), renders crisp centered text via Pillow onto the 64x16 frame
-    using font_size (6-16). When scroll=True, uses firmware left-scrolling mode.
+    When scroll=False (default), renders crisp centered text onto the frame using font_size (6-16).
+    When scroll=True, renders a clean looping GIF scrolling 'left' or 'right'.
     """
     _ensure_connected()
     fg = parse_hex_color(color, (0, 255, 136))
     bg = parse_hex_color(bg_color, (0, 0, 0))
+    mode = (2 if direction.lower() == "right" else 1) if scroll else 0
     ble.show_text(
         text=text,
         color=fg,
-        bg_color=bg if scroll is False or bg != (0, 0, 0) else None,
-        font_mode=1 if scroll else 0,
+        bg_color=bg,
+        font_mode=mode,
         speed=max(0, min(100, speed)),
         font_size=font_size,
-        use_png_for_static=not scroll,
     )
-    return {"ok": True, "text": text, "scroll": scroll}
+    return {"ok": True, "text": text, "scroll": scroll, "direction": direction}
 
 
 @mcp.tool()

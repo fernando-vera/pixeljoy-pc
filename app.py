@@ -82,6 +82,18 @@ def api_brightness():
         return api_error(exc)
 
 
+@app.post("/api/orientation")
+def api_orientation():
+    body = request.get_json(silent=True) or {}
+    degrees = int(body.get("degrees", 0))
+    try:
+        deg = ble.set_orientation(degrees)
+        lw, lh = ble.logical_size()
+        return jsonify({"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh})
+    except Exception as exc:
+        return api_error(exc)
+
+
 @app.post("/api/text")
 def api_text():
     body = request.get_json(silent=True) or {}
@@ -100,7 +112,6 @@ def api_text():
             font_mode=font_mode,
             speed=speed,
             font_size=font_size,
-            use_png_for_static=(font_mode == 0),
         )
         return jsonify({"ok": True})
     except Exception as exc:

@@ -1,4 +1,4 @@
-"""Reusable BLE controller and 64x16 Pillow rendering helpers for PixelJoy panels."""
+"""Reusable BLE controller and Pillow rendering helpers for PixelJoy panels."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from pixeljoy import protocol as P
 from pixeljoy.client import Found, PixelJoy, scan as ble_scan
-from pixeljoy.render import render_glyphs
+
+VALID_ORIENTATIONS = (0, 90, 180, 270)
 
 
 def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255)) -> tuple[int, int, int]:
@@ -26,29 +27,110 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
         return default
 
 
+def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    try:
+        return ImageFont.load_default(size=max(6, size))
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _orient_image(img: Image.Image, orientation: int) -> Image.Image:
+    """Rotate a logical-orientation image back to the physical panel coordinates."""
+    deg = orientation % 360
+    if deg == 90:
+        return img.rotate(-90, expand=True)
+    if deg == 180:
+        return img.rotate(180)
+    if deg == 270:
+        return img.rotate(-270, expand=True)
+    return img
+
+
 def render_text_png(
     text: str,
-    width: int,
-    height: int,
+    logical_w: int,
+    logical_h: int,
     color: tuple[int, int, int] = (0, 255, 136),
     bg_color: tuple[int, int, int] = (0, 0, 0),
     font_size: int = 11,
+    orientation: int = 0,
 ) -> bytes:
-    """Render centered static text onto a (width x height) PNG using Pillow."""
-    img = Image.new("RGB", (width, height), bg_color)
+    """Render centered static text onto a logical frame, then rotate to physical panel."""
+    img = Image.new("RGB", (logical_w, logical_h), bg_color)
     draw = ImageDraw.Draw(img)
-    try:
-        font = ImageFont.load_default(size=max(6, min(height, font_size)))
-    except TypeError:
-        font = ImageFont.load_default()
+    font = _load_font(min(logical_h, font_size))
     msg = text or " "
     bbox = draw.textbbox((0, 0), msg, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    x = (width - tw) // 2 - bbox[0]
-    y = (height - th) // 2 - bbox[1]
+    x = (logical_w - tw) // 2 - bbox[0]
+    y = (logical_h - th) // 2 - bbox[1]
     draw.text((x, y), msg, fill=color, font=font)
-    px = img.load()
-    return P.simple_png([[px[ix, iy] for ix in range(width)] for iy in range(height)])
+    phys = _orient_image(img, orientation)
+    px = phys.load()
+    pw, ph = phys.size
+    return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
+
+
+def render_scrolling_text_gif(
+    text: str,
+    logical_w: int,
+    logical_h: int,
+    color: tuple[int, int, int] = (0, 255, 136),
+    bg_color: tuple[int, int, int] = (0, 0, 0),
+    font_size: int = 11,
+    direction: str = "left",
+    speed: int = 50,
+    orientation: int = 0,
+) -> tuple[bytes, int]:
+    """Render clean looping scroll-left or scroll-right text as an animated GIF.
+
+    Returns (gif_bytes, gif_speed_param).
+    """
+    font = _load_font(min(logical_h, font_size))
+    msg = text or " "
+    probe = Image.new("RGB", (1, 1), bg_color)
+    bbox = ImageDraw.Draw(probe).textbbox((0, 0), msg, font=font)
+    tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+
+    gap = max(16, logical_w // 2)
+    strip_w = tw + gap
+    strip = Image.new("RGB", (strip_w, logical_h), bg_color)
+    y = (logical_h - th) // 2 - bbox[1]
+    ImageDraw.Draw(strip).text((-bbox[0], y), msg, fill=color, font=font)
+
+    # Step 2px per frame to keep GIF size small and BLE transfer fast.
+    step = 2 if strip_w > 24 else 1
+    offsets = list(range(0, strip_w, step))
+    if direction == "right":
+        offsets = [(-off) % strip_w for off in offsets]
+
+    # Build tiled strip so slicing [off : off + logical_w] wraps seamlessly.
+    repeats = (logical_w // strip_w) + 3
+    tiled = Image.new("RGB", (strip_w * repeats, logical_h), bg_color)
+    for r in range(repeats):
+        tiled.paste(strip, (r * strip_w, 0))
+
+    frames: list[Image.Image] = []
+    for off in offsets:
+        crop = tiled.crop((off, 0, off + logical_w, logical_h))
+        frames.append(_orient_image(crop, orientation).convert("P", palette=Image.ADAPTIVE, colors=32))
+
+    # Map speed 0..100 -> frame delay 140ms..25ms and pixeljoy gif speed 200..950
+    clamped = max(0, min(100, speed))
+    duration_ms = int(140 - (clamped / 100.0) * 115)
+    gif_speed = int(200 + (clamped / 100.0) * 750)
+
+    buf = io.BytesIO()
+    frames[0].save(
+        buf,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=duration_ms,
+        loop=0,
+        disposal=2,
+    )
+    return buf.getvalue(), gif_speed
 
 
 class BleController:
@@ -61,12 +143,13 @@ class BleController:
         self._pj: PixelJoy | None = None
         self._device_info: dict[str, Any] | None = None
         self._last_scan: dict[str, Found] = {}
+        self.orientation: int = 0
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def run(self, coro, timeout: float = 20.0) -> Any:
+    def run(self, coro, timeout: float = 25.0) -> Any:
         """Execute an async BLE coroutine on the background loop and wait for its result."""
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         return future.result(timeout=timeout)
@@ -75,9 +158,25 @@ class BleController:
     def connected(self) -> bool:
         return self._pj is not None and self._pj._client.is_connected
 
+    def logical_size(self) -> tuple[int, int]:
+        w = self._pj.model.width if self._pj else 64
+        h = self._pj.model.height if self._pj else 16
+        return (h, w) if self.orientation in (90, 270) else (w, h)
+
+    def set_orientation(self, degrees: int) -> int:
+        deg = int(degrees) % 360
+        if deg not in VALID_ORIENTATIONS:
+            raise ValueError(f"Orientation must be one of {VALID_ORIENTATIONS}")
+        self.orientation = deg
+        return self.orientation
+
     def status(self) -> dict[str, Any]:
+        lw, lh = self.logical_size()
         return {
             "connected": self.connected,
+            "orientation": self.orientation,
+            "logical_width": lw,
+            "logical_height": lh,
             "device": self._device_info if self.connected else None,
         }
 
@@ -167,64 +266,73 @@ class BleController:
         font_mode: int,
         speed: int,
         font_size: int = 11,
-        use_png_for_static: bool = False,
     ) -> None:
         pj = self._require_panel()
-        if use_png_for_static and font_mode == 0:
+        lw, lh = self.logical_size()
+        bg = bg_color or (0, 0, 0)
+        if font_mode == 0:
             png = render_text_png(
                 text=text,
-                width=pj.model.width,
-                height=pj.model.height,
+                logical_w=lw,
+                logical_h=lh,
                 color=color,
-                bg_color=bg_color or (0, 0, 0),
+                bg_color=bg,
                 font_size=font_size,
+                orientation=self.orientation,
             )
             await pj.show_png(png)
             return
 
-        glyphs = render_glyphs(text or " ", height=pj.model.height)
-        style = P.TextStyle(
+        direction = "right" if font_mode == 2 else "left"
+        gif_bytes, gif_speed = render_scrolling_text_gif(
+            text=text,
+            logical_w=lw,
+            logical_h=lh,
             color=color,
-            bg_color=bg_color,
-            font_mode=font_mode,
+            bg_color=bg,
+            font_size=font_size,
+            direction=direction,
             speed=speed,
+            orientation=self.orientation,
         )
-        await pj.show_text(glyphs, style)
+        await pj.show_gif(gif_bytes, speed=gif_speed)
 
     async def _show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         await self._require_panel().show_clock(style=style, h24=h24, date=date, color=color)
 
     async def _show_pixels(self, grid: list[list[list[int]]]) -> None:
         pj = self._require_panel()
-        w, h = pj.model.width, pj.model.height
-        rows: list[list[tuple[int, int, int]]] = []
-        for y in range(h):
+        lw, lh = self.logical_size()
+        img = Image.new("RGB", (lw, lh), (0, 0, 0))
+        px = img.load()
+        for y in range(lh):
             src_row = grid[y] if y < len(grid) else []
-            row: list[tuple[int, int, int]] = []
-            for x in range(w):
+            for x in range(lw):
                 if x < len(src_row) and len(src_row[x]) >= 3:
                     r, g, b = int(src_row[x][0]), int(src_row[x][1]), int(src_row[x][2])
-                    row.append((max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b))))
-                else:
-                    row.append((0, 0, 0))
-            rows.append(row)
-        await pj.show_png(P.simple_png(rows))
+                    px[x, y] = (max(0, min(255, r)), max(0, min(255, g)), max(0, min(255, b)))
+        phys = _orient_image(img, self.orientation)
+        ppx = phys.load()
+        pw, ph = phys.size
+        await pj.show_png(P.simple_png([[ppx[ix, iy] for ix in range(pw)] for iy in range(ph)]))
 
     async def _show_image(self, raw_bytes: bytes, filename: str, fit: str) -> None:
         pj = self._require_panel()
-        w, h = pj.model.width, pj.model.height
         if filename.lower().endswith(".gif"):
             await pj.show_gif(raw_bytes)
             return
+        lw, lh = self.logical_size()
         img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
         if fit == "contain":
-            img = ImageOps.pad(img, (w, h), Image.LANCZOS, color=(0, 0, 0))
+            img = ImageOps.pad(img, (lw, lh), Image.LANCZOS, color=(0, 0, 0))
         elif fit == "cover":
-            img = ImageOps.fit(img, (w, h), Image.LANCZOS)
+            img = ImageOps.fit(img, (lw, lh), Image.LANCZOS)
         else:
-            img = img.resize((w, h), Image.LANCZOS)
-        px = img.load()
-        png = P.simple_png([[px[x, y] for x in range(w)] for y in range(h)])
+            img = img.resize((lw, lh), Image.LANCZOS)
+        phys = _orient_image(img, self.orientation)
+        px = phys.load()
+        pw, ph = phys.size
+        png = P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
         await pj.show_png(png)
 
     # Synchronous convenience wrappers for Flask & MCP tools
@@ -251,7 +359,6 @@ class BleController:
         font_mode: int,
         speed: int,
         font_size: int = 11,
-        use_png_for_static: bool = False,
     ) -> None:
         self.run(
             self._show_text(
@@ -261,8 +368,8 @@ class BleController:
                 font_mode=font_mode,
                 speed=speed,
                 font_size=font_size,
-                use_png_for_static=use_png_for_static,
-            )
+            ),
+            timeout=30.0,
         )
 
     def show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:

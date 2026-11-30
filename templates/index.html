@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PixelJoy PC Controller (64×16)</title>
+  <title>PixelJoy PC Controller</title>
   <style>
     :root {
       --bg: #0f1117;
@@ -51,6 +51,7 @@
     }
     button:hover { filter: brightness(1.1); }
     button.secondary { background: #2a3142; }
+    button.secondary.active { background: #0284c7; }
     button.danger { background: #b91c1c; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .device-list { margin-top: 10px; display: grid; gap: 8px; }
@@ -60,13 +61,28 @@
     }
     .device-meta { font-size: 0.82rem; color: var(--muted); }
     .matrix-wrap {
-      overflow-x: auto; padding: 10px; background: #07080c;
+      overflow: auto; padding: 10px; background: #07080c;
       border-radius: 10px; border: 1px solid var(--border);
     }
     canvas#matrix {
       display: block; image-rendering: pixelated; cursor: crosshair;
       border: 1px solid #222;
     }
+    .crop-area {
+      display: none; margin-top: 14px; gap: 16px; flex-wrap: wrap; align-items: flex-start;
+    }
+    .crop-area.visible { display: flex; }
+    .crop-box-wrap {
+      background: #07080c; border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    }
+    canvas#cropSource {
+      display: block; cursor: grab; max-width: 100%; border: 1px solid #222;
+    }
+    canvas#cropSource:active { cursor: grabbing; }
+    canvas#cropPreview {
+      display: block; image-rendering: pixelated; border: 1px solid #333; background: #000;
+    }
+    .hint { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
     #log {
       font-family: ui-monospace, Consolas, monospace; font-size: 0.8rem;
       background: #0b0d13; border: 1px solid var(--border); border-radius: 8px;
@@ -94,16 +110,23 @@
 
     <div class="grid2">
       <div class="card">
-        <h2>2. Power &amp; Brightness</h2>
+        <h2>2. Power, Brightness &amp; Orientation</h2>
         <div class="row" style="margin-bottom: 12px;">
           <button onclick="setPower(true)">Power ON</button>
           <button class="danger" onclick="setPower(false)">Power OFF</button>
         </div>
-        <div class="row">
+        <div class="row" style="margin-bottom: 12px;">
           <label>Brightness: <span id="brightVal">70</span>%</label>
           <input id="brightness" type="range" min="1" max="100" value="70"
                  oninput="document.getElementById('brightVal').textContent=this.value"
                  onchange="setBrightness(this.value)" style="flex:1;" />
+        </div>
+        <div class="row">
+          <label>Up Orientation:</label>
+          <button class="secondary orient-btn active" data-deg="0" onclick="setOrientation(0)">0°</button>
+          <button class="secondary orient-btn" data-deg="90" onclick="setOrientation(90)">90°</button>
+          <button class="secondary orient-btn" data-deg="180" onclick="setOrientation(180)">180°</button>
+          <button class="secondary orient-btn" data-deg="270" onclick="setOrientation(270)">270°</button>
         </div>
       </div>
 
@@ -125,23 +148,21 @@
         <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." />
         <label>Color <input id="textColor" type="color" value="#00ff88"></label>
         <label><input id="useBg" type="checkbox"> BG <input id="bgColor" type="color" value="#000000"></label>
+        <label>Size <input id="textSize" type="number" min="6" max="16" value="11" style="width:60px;"></label>
         <label>Mode
           <select id="textMode">
             <option value="0">Static</option>
             <option value="1" selected>Scroll Left</option>
             <option value="2">Scroll Right</option>
-            <option value="3">Scroll Up</option>
-            <option value="4">Scroll Down</option>
-            <option value="5">Snow / Flicker</option>
           </select>
         </label>
-        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="50" style="width:68px;"></label>
+        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:68px;"></label>
         <button onclick="sendText()">Send Text</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>5. Live Pixel Canvas (64×16)</h2>
+      <h2>5. Live Pixel Canvas (<span id="canvasDims">64×16</span>)</h2>
       <div class="row" style="margin-bottom: 10px;">
         <label>Brush <input id="brushColor" type="color" value="#ff3b30"></label>
         <button class="secondary" onclick="eraser=false">Draw</button>
@@ -156,17 +177,26 @@
     </div>
 
     <div class="card">
-      <h2>6. Upload Image or GIF</h2>
+      <h2>6. Upload Image or GIF (Interactive Crop)</h2>
       <div class="row">
-        <input id="imageFile" type="file" accept="image/*" />
-        <label>Fit
-          <select id="imageFit">
-            <option value="contain" selected>Contain</option>
-            <option value="cover">Cover</option>
-            <option value="stretch">Stretch</option>
-          </select>
-        </label>
-        <button onclick="uploadImage()">Upload &amp; Display</button>
+        <input id="imageFile" type="file" accept="image/*" onchange="loadCropImage(event)" />
+        <button id="sendCropBtn" onclick="sendCroppedImage()" disabled>Send Cropped Frame</button>
+        <button id="sendGifBtn" class="secondary" onclick="uploadGif()" style="display:none;">Send Animated GIF</button>
+      </div>
+      <div id="cropArea" class="crop-area">
+        <div class="crop-box-wrap">
+          <canvas id="cropSource" width="420" height="260"></canvas>
+          <div class="row" style="margin-top:8px;">
+            <label>Zoom: <span id="zoomVal">100</span>%</label>
+            <input id="cropZoom" type="range" min="10" max="400" value="100"
+                   oninput="onZoomChange(this.value)" style="flex:1;" />
+          </div>
+          <div class="hint">Drag image to pan, use Zoom slider (or mouse wheel) to select the crop area.</div>
+        </div>
+        <div class="crop-box-wrap">
+          <div style="font-size:0.85rem; color:var(--muted); margin-bottom:6px;">LED Preview (<span id="previewDims">64×16</span>)</div>
+          <canvas id="cropPreview"></canvas>
+        </div>
       </div>
     </div>
 
@@ -195,7 +225,10 @@
       grid = makeGrid(W, H);
       canvas.width = W * SCALE;
       canvas.height = H * SCALE;
+      document.getElementById("canvasDims").textContent = `${W}×${H}`;
+      document.getElementById("previewDims").textContent = `${W}×${H}`;
       drawCanvas();
+      if (cropImg) renderCropViews();
     }
 
     function drawCanvas() {
@@ -236,6 +269,164 @@
       drawCanvas();
     }
 
+    // --- Interactive Image Crop & Pan ---
+    let cropImg = null;
+    let cropZoom = 1.0;
+    let panX = 0, panY = 0;
+    let panning = false, lastPanX = 0, lastPanY = 0;
+    let croppedGrid = null;
+    const cropSource = document.getElementById("cropSource");
+    const cropSrcCtx = cropSource.getContext("2d");
+    const cropPreview = document.getElementById("cropPreview");
+    const cropPrevCtx = cropPreview.getContext("2d");
+
+    function loadCropImage(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const isGif = file.name.toLowerCase().endsWith(".gif");
+      document.getElementById("sendGifBtn").style.display = isGif ? "inline-block" : "none";
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          cropImg = img;
+          // Fit image nicely into crop box initially
+          const box = getCropBox();
+          const fitScale = Math.max(box.w / img.width, box.h / img.height);
+          cropZoom = fitScale;
+          document.getElementById("cropZoom").value = Math.round(cropZoom * 100);
+          document.getElementById("zoomVal").textContent = Math.round(cropZoom * 100);
+          panX = (cropSource.width - img.width * cropZoom) / 2;
+          panY = (cropSource.height - img.height * cropZoom) / 2;
+          document.getElementById("cropArea").classList.add("visible");
+          document.getElementById("sendCropBtn").disabled = false;
+          renderCropViews();
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function getCropBox() {
+      const maxW = cropSource.width - 40;
+      const maxH = cropSource.height - 40;
+      const aspect = W / H;
+      let bw = maxW, bh = bw / aspect;
+      if (bh > maxH) { bh = maxH; bw = bh * aspect; }
+      return {
+        x: (cropSource.width - bw) / 2,
+        y: (cropSource.height - bh) / 2,
+        w: bw,
+        h: bh,
+      };
+    }
+
+    function onZoomChange(val) {
+      if (!cropImg) return;
+      const oldZoom = cropZoom;
+      cropZoom = Number(val) / 100;
+      document.getElementById("zoomVal").textContent = val;
+      const cx = cropSource.width / 2, cy = cropSource.height / 2;
+      panX = cx - (cx - panX) * (cropZoom / oldZoom);
+      panY = cy - (cy - panY) * (cropZoom / oldZoom);
+      renderCropViews();
+    }
+
+    cropSource.addEventListener("mousedown", e => {
+      if (!cropImg) return;
+      panning = true; lastPanX = e.clientX; lastPanY = e.clientY;
+    });
+    window.addEventListener("mouseup", () => { panning = false; });
+    window.addEventListener("mousemove", e => {
+      if (!panning || !cropImg) return;
+      panX += e.clientX - lastPanX;
+      panY += e.clientY - lastPanY;
+      lastPanX = e.clientX; lastPanY = e.clientY;
+      renderCropViews();
+    });
+    cropSource.addEventListener("wheel", e => {
+      if (!cropImg) return;
+      e.preventDefault();
+      const slider = document.getElementById("cropZoom");
+      const next = Math.max(10, Math.min(400, Number(slider.value) + (e.deltaY < 0 ? 10 : -10)));
+      slider.value = next;
+      onZoomChange(next);
+    }, { passive: false });
+
+    function renderCropViews() {
+      if (!cropImg) return;
+      const sw = cropSource.width, sh = cropSource.height;
+      cropSrcCtx.fillStyle = "#07080c";
+      cropSrcCtx.fillRect(0, 0, sw, sh);
+      cropSrcCtx.drawImage(cropImg, panX, panY, cropImg.width * cropZoom, cropImg.height * cropZoom);
+
+      const box = getCropBox();
+      // Dim outside crop box
+      cropSrcCtx.fillStyle = "rgba(0,0,0,0.58)";
+      cropSrcCtx.fillRect(0, 0, sw, box.y);
+      cropSrcCtx.fillRect(0, box.y + box.h, sw, sh - (box.y + box.h));
+      cropSrcCtx.fillRect(0, box.y, box.x, box.h);
+      cropSrcCtx.fillRect(box.x + box.w, box.y, sw - (box.x + box.w), box.h);
+      cropSrcCtx.strokeStyle = "#38bdf8";
+      cropSrcCtx.lineWidth = 2;
+      cropSrcCtx.strokeRect(box.x, box.y, box.w, box.h);
+
+      // Sample cropped region into W x H offscreen canvas
+      const off = document.createElement("canvas");
+      off.width = W; off.height = H;
+      const octx = off.getContext("2d");
+      octx.fillStyle = "#000";
+      octx.fillRect(0, 0, W, H);
+      const sx = (box.x - panX) / cropZoom;
+      const sy = (box.y - panY) / cropZoom;
+      const sWidth = box.w / cropZoom;
+      const sHeight = box.h / cropZoom;
+      octx.drawImage(cropImg, sx, sy, sWidth, sHeight, 0, 0, W, H);
+
+      const imgData = octx.getImageData(0, 0, W, H).data;
+      croppedGrid = [];
+      const pScale = W > H ? 5 : 4;
+      cropPreview.width = W * pScale;
+      cropPreview.height = H * pScale;
+      cropPrevCtx.fillStyle = "#000";
+      cropPrevCtx.fillRect(0, 0, cropPreview.width, cropPreview.height);
+
+      for (let y = 0; y < H; y++) {
+        const row = [];
+        for (let x = 0; x < W; x++) {
+          const idx = (y * W + x) * 4;
+          const r = imgData[idx], g = imgData[idx + 1], b = imgData[idx + 2];
+          row.push([r, g, b]);
+          cropPrevCtx.fillStyle = `rgb(${r},${g},${b})`;
+          cropPrevCtx.fillRect(x * pScale, y * pScale, pScale - 1, pScale - 1);
+        }
+        croppedGrid.push(row);
+      }
+    }
+
+    async function sendCroppedImage() {
+      if (!croppedGrid) return logMsg("Choose an image first.");
+      try {
+        await postJson("/api/pixels", { grid: croppedGrid });
+        logMsg("Cropped image sent to screen.");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function uploadGif() {
+      const file = document.getElementById("imageFile").files[0];
+      if (!file) return logMsg("Choose a GIF first.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("fit", "contain");
+      try {
+        const res = await fetch("/api/image", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || "Upload failed");
+        logMsg(`GIF "${file.name}" sent.`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
     function logMsg(msg) {
       const el = document.getElementById("log");
       const ts = new Date().toLocaleTimeString();
@@ -253,18 +444,34 @@
       return data;
     }
 
+    function updateOrientationButtons(deg) {
+      document.querySelectorAll(".orient-btn").forEach(btn => {
+        btn.classList.toggle("active", Number(btn.dataset.deg) === deg);
+      });
+    }
+
+    async function setOrientation(degrees) {
+      try {
+        const data = await postJson("/api/orientation", { degrees });
+        updateOrientationButtons(data.orientation);
+        resizeCanvas(data.logical_width, data.logical_height);
+        logMsg(`Orientation -> ${data.orientation}° (${data.logical_width}×${data.logical_height})`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
     async function refreshStatus() {
       const res = await fetch("/api/status");
       const data = await res.json();
       const badge = document.getElementById("statusBadge");
       const disc = document.getElementById("disconnectBtn");
+      updateOrientationButtons(data.orientation || 0);
+      if (data.logical_width && data.logical_height && (data.logical_width !== W || data.logical_height !== H)) {
+        resizeCanvas(data.logical_width, data.logical_height);
+      }
       if (data.connected && data.device) {
         badge.textContent = `Connected: ${data.device.name || data.device.model} (${data.device.width}x${data.device.height}, FW ${data.device.firmware})`;
         badge.classList.add("ok");
         disc.disabled = false;
-        if (data.device.width && data.device.height && (data.device.width !== W || data.device.height !== H)) {
-          resizeCanvas(data.device.width, data.device.height);
-        }
       } else {
         badge.textContent = "Disconnected";
         badge.classList.remove("ok");
@@ -342,6 +549,7 @@
           color: document.getElementById("textColor").value,
           use_bg: document.getElementById("useBg").checked,
           bg_color: document.getElementById("bgColor").value,
+          font_size: Number(document.getElementById("textSize").value),
           font_mode: Number(document.getElementById("textMode").value),
           speed: Number(document.getElementById("textSpeed").value),
         });
@@ -365,20 +573,6 @@
       try {
         await postJson("/api/pixels", { grid });
         logMsg("Pixel frame sent.");
-      } catch (e) { logMsg(`Error: ${e.message}`); }
-    }
-
-    async function uploadImage() {
-      const file = document.getElementById("imageFile").files[0];
-      if (!file) return logMsg("Choose an image or GIF first.");
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("fit", document.getElementById("imageFit").value);
-      try {
-        const res = await fetch("/api/image", { method: "POST", body: fd });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || "Upload failed");
-        logMsg(`Image/GIF "${file.name}" sent.`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
