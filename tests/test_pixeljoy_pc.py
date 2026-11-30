@@ -238,6 +238,26 @@ class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
         with self.assertRaises(ValueError):
             PresetEffectFactory.get("nonexistent")
 
+    def test_seamless_presets_have_periodic_continuity(self) -> None:
+        """Rule: presets marked seamless_loop=True must not jump at frame N-1 -> frame 0."""
+        def frame_diff(a: Image.Image, b: Image.Image) -> float:
+            ba, bb = a.tobytes(), b.tobytes()
+            return sum(abs(x - y) for x, y in zip(ba, bb)) / len(ba)
+
+        for p in PresetEffectFactory.list_presets():
+            effect = PresetEffectFactory.get(p["id"])
+            if not effect.seamless_loop:
+                continue
+            fs = effect.render(64, 16, speed=50)
+            step_diffs = [frame_diff(fs.frames[i], fs.frames[i + 1]) for i in range(len(fs.frames) - 1)]
+            seam_diff = frame_diff(fs.frames[-1], fs.frames[0])
+            max_step = max(step_diffs) if step_diffs else 0.0
+            self.assertLessEqual(
+                seam_diff,
+                max_step * 1.5 + 1.0,
+                f"Preset '{p['id']}' has a loop seam jump (seam={seam_diff:.2f}, max_step={max_step:.2f})",
+            )
+
     def test_grids_to_frame_set_and_bounce(self) -> None:
         g1 = [[[255, 0, 0]]]
         g2 = [[[0, 255, 0]]]

@@ -13,11 +13,17 @@ from controller import DisplayFrameSet, speed_to_timing
 
 
 class PresetEffect(ABC):
-    """Strategy interface for built-in procedural LED animations."""
+    """Strategy interface for built-in procedural LED animations.
+
+    Rule: Any preset that can loop continuously (seamless_loop=True) must wrap
+    mathematically from frame N-1 back to frame 0 with no visible jump.
+    Presets with a real beginning and end should set seamless_loop=False.
+    """
 
     id: str = ""
     name: str = ""
     description: str = ""
+    seamless_loop: bool = True
 
     @abstractmethod
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
@@ -181,10 +187,10 @@ class EqualizerPreset(PresetEffect):
 class HeartbeatPreset(PresetEffect):
     id = "heartbeat"
     name = "Heartbeat"
-    description = "Pulsing heart with ECG waveform"
+    description = "Seamless pulsing heart with ECG waveform"
 
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
-        num_frames = 14
+        num_frames = 24
         heart_small = ["01010", "11111", "11111", "01110", "00100"]
         heart_big = ["01100110", "11111111", "11111111", "11111111", "01111110", "00111100", "00011000"]
         frames: list[Image.Image] = []
@@ -192,14 +198,14 @@ class HeartbeatPreset(PresetEffect):
             img = Image.new("RGB", (width, height), (0, 0, 0))
             px = img.load()
             mid_y = height // 2
-            # ECG line
+            # ECG line (24 * 3 = 72, exact multiple of 24 -> seamless loop)
             for x in range(width):
                 pos = (x - t * 3) % 24
                 dy = -4 if pos == 6 else 3 if pos == 8 else -2 if pos == 10 else 0
                 y = max(0, min(height - 1, mid_y + dy))
                 px[x, y] = (0, 200, 120)
-            # Pulsing heart on left/center
-            beat = t in (2, 3, 5)
+            # Pulsing heart on left/center (double-beat twice per 24-frame cycle)
+            beat = (t % 12) in (2, 3, 5)
             pat = heart_big if beat else heart_small
             ox = max(1, width // 6 - len(pat[0]) // 2)
             oy = max(0, (height - len(pat)) // 2)
