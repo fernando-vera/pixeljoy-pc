@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>PixelJoy Studio</title>
   <style>
     :root {
@@ -84,7 +86,8 @@
       border-radius: 10px; border: 1px solid var(--border);
     }
     canvas#matrix { display: block; image-rendering: pixelated; cursor: crosshair; border: 1px solid #222; touch-action: none; }
-    .swatches { display: inline-flex; gap: 4px; align-items: center; }
+    canvas#simCanvas { max-width: 100%; height: auto; }
+    .swatches { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
     .swatch {
       width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25);
       cursor: pointer; padding: 0;
@@ -146,6 +149,32 @@
     }
     .toast.ok { border-color: var(--ok); color: #86efac; }
     .toast.err { border-color: var(--err); color: #fca5a5; }
+
+    /* iPhone & Mobile Responsive View */
+    @media (max-width: 680px) {
+      body { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)); }
+      .wrap { gap: 10px; }
+      .topbar { padding: 10px 12px; gap: 8px; }
+      .brand h1 { font-size: 1.05rem; }
+      #lanBadge { display: none; }
+      .card { padding: 12px; border-radius: 10px; }
+      .grid2 { grid-template-columns: 1fr; gap: 10px; }
+      .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .tabs {
+        flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+        padding-bottom: 8px; scrollbar-width: none;
+      }
+      .tabs::-webkit-scrollbar { display: none; }
+      .tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 9px 12px; font-size: 0.84rem; }
+      button { min-height: 38px; padding: 7px 11px; }
+      input[type="text"], input[type="number"], select { font-size: 16px; min-height: 38px; }
+      .swatch { width: 26px; height: 26px; border-radius: 6px; }
+      .matrix-wrap { padding: 6px; }
+      canvas#matrix { width: 100%; height: auto; }
+      canvas#cropSource { width: 100%; height: auto; }
+      canvas#cropPreview { max-width: 100%; height: auto; }
+      #toastWrap { left: 10px; right: 10px; max-width: none; }
+    }
   </style>
 </head>
 <body>
@@ -835,8 +864,8 @@
 
     function paintAt(ev, forceErase = false, isStart = false) {
       const rect = canvas.getBoundingClientRect();
-      const fx = (ev.clientX - rect.left) / SCALE;
-      const fy = (ev.clientY - rect.top) / SCALE;
+      const fx = ((ev.clientX - rect.left) / rect.width) * W;
+      const fy = ((ev.clientY - rect.top) / rect.height) * H;
       const ix = Math.floor(fx), iy = Math.floor(fy);
       if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
 
@@ -1144,6 +1173,19 @@
     cropSource.addEventListener("mousedown", e => { if (!cropImg) return; stopPanPreview(); panning = true; lastPanX = e.clientX; lastPanY = e.clientY; });
     window.addEventListener("mouseup", () => { panning = false; });
     window.addEventListener("mousemove", e => { if (!panning || !cropImg) return; panX += e.clientX - lastPanX; panY += e.clientY - lastPanY; lastPanX = e.clientX; lastPanY = e.clientY; renderCropViews(); });
+    cropSource.addEventListener("touchstart", e => {
+      if (!cropImg || !e.touches.length) return;
+      e.preventDefault(); stopPanPreview(); panning = true;
+      lastPanX = e.touches[0].clientX; lastPanY = e.touches[0].clientY;
+    }, { passive: false });
+    cropSource.addEventListener("touchmove", e => {
+      if (!panning || !cropImg || !e.touches.length) return;
+      e.preventDefault();
+      panX += e.touches[0].clientX - lastPanX; panY += e.touches[0].clientY - lastPanY;
+      lastPanX = e.touches[0].clientX; lastPanY = e.touches[0].clientY;
+      renderCropViews();
+    }, { passive: false });
+    cropSource.addEventListener("touchend", () => { panning = false; });
     cropSource.addEventListener("wheel", e => {
       if (!cropImg) return;
       e.preventDefault();
