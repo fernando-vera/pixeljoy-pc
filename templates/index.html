@@ -152,34 +152,41 @@
     .toast.ok { border-color: var(--ok); color: #86efac; }
     .toast.err { border-color: var(--err); color: #fca5a5; }
 
-    /* Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 to match portrait iPhone) */
+    /* Dedicated Full-Screen Phone Draw Mode (Procreate-style: max canvas, compact floating dock) */
     #phoneDrawOverlay {
       display: none; position: fixed; inset: 0; z-index: 950;
-      background: #080a0f; flex-direction: column;
-      padding: env(safe-area-inset-top) 8px env(safe-area-inset-bottom) 8px;
+      background: #06080c; flex-direction: column;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     #phoneDrawOverlay.open { display: flex; }
-    .pd-bar {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 6px 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border);
-    }
     .pd-stage {
-      flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start;
-      padding: 8px 0; -webkit-overflow-scrolling: touch;
+      flex: 1; min-height: 0; overflow: auto;
+      display: flex; justify-content: center; align-items: center;
+      padding: 6px; -webkit-overflow-scrolling: touch;
     }
     canvas#phoneCanvas {
-      display: block; image-rendering: pixelated; border: 1px solid #2b354a;
+      display: block; image-rendering: pixelated; border: 1px solid #263042;
       background: #000; touch-action: none;
     }
+    .pd-popover {
+      display: none; position: fixed; left: 10px; right: 10px; bottom: calc(56px + env(safe-area-inset-bottom));
+      z-index: 960; background: rgba(21, 25, 35, 0.96); backdrop-filter: blur(10px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    .pd-popover.open { display: grid; gap: 8px; }
     .pd-dock {
-      border-top: 1px solid var(--border); padding: 8px 4px; display: grid; gap: 8px;
-      background: var(--panel);
+      display: flex; align-items: center; justify-content: space-between; gap: 5px;
+      padding: 6px 8px; background: rgba(18, 22, 32, 0.96);
+      border-top: 1px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch;
     }
-    .pd-swatches {
-      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
-      -webkit-overflow-scrolling: touch;
+    .pd-dock button { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; flex: 0 0 auto; }
+    .pd-color-dot {
+      width: 26px; height: 26px; border-radius: 999px; border: 2px solid #fff;
+      padding: 0; flex: 0 0 auto; cursor: pointer;
     }
-    .pd-swatches .swatch { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 7px; }
+    .pd-swatches { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+    .pd-swatches .swatch { width: 28px; height: 28px; border-radius: 7px; }
 
     /* iPhone & Mobile Responsive View */
     @media (max-width: 680px) {
@@ -655,42 +662,49 @@
     </div>
   </div>
 
-  <!-- Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 for Portrait iPhone) -->
+  <!-- Dedicated Full-Screen Phone Draw Mode (Max Canvas + Collapsible Popovers) -->
   <div id="phoneDrawOverlay">
-    <div class="pd-bar">
-      <button class="secondary" onclick="closePhoneDrawMode()">Done</button>
-      <div class="row" style="gap:5px;">
-        <button class="secondary icon-only" onclick="undoCanvas(); drawPhoneCanvas();" title="Undo"><svg class="ic"><use href="#ic-undo"/></svg></button>
-        <button class="secondary icon-only" onclick="redoCanvas(); drawPhoneCanvas();" title="Redo"><svg class="ic"><use href="#ic-redo"/></svg></button>
-        <span id="pdFrameLbl" style="font-size:0.82rem;color:var(--accent);font-weight:700;">#1/1</span>
-        <button class="secondary icon-only" onclick="duplicateCurrentFrame(); drawPhoneCanvas();" title="Duplicate Frame"><svg class="ic"><use href="#ic-copy"/></svg></button>
-        <button class="secondary icon-only" onclick="addBlankFrame(); drawPhoneCanvas();" title="New Blank Frame"><svg class="ic"><use href="#ic-plus"/></svg></button>
-      </div>
-      <button class="success" onclick="sendPhoneDrawing()"><svg class="ic"><use href="#ic-send"/></svg> Send</button>
-    </div>
-
     <div class="pd-stage">
       <canvas id="phoneCanvas"></canvas>
     </div>
 
-    <div class="pd-dock">
-      <div class="row" style="justify-content:space-between;">
-        <div class="row" style="gap:5px;">
-          <button id="pd-tool-draw" class="secondary active" onclick="setPhoneTool('draw')"><svg class="ic"><use href="#ic-pencil"/></svg></button>
-          <button id="pd-tool-erase" class="secondary" onclick="setPhoneTool('erase')"><svg class="ic"><use href="#ic-eraser"/></svg></button>
-          <button id="pd-tool-fill" class="secondary" onclick="setPhoneTool('fill')"><svg class="ic"><use href="#ic-bucket"/></svg></button>
-          <button class="secondary" onclick="clearGrid(); drawPhoneCanvas();"><svg class="ic"><use href="#ic-trash"/></svg></button>
-        </div>
-        <div class="row" style="gap:6px;">
-          <label style="font-size:0.78rem;">Size <span id="pdSizeVal">1</span>
-            <input id="pdSize" type="range" min="1" max="5" value="1" style="width:68px;"
-                   oninput="document.getElementById('pdSizeVal').textContent=this.value; document.getElementById('brushSize').value=this.value; document.getElementById('brushSizeVal').textContent=this.value;">
-          </label>
-          <button class="secondary icon-only" onclick="selectFrame(currentFrameIdx-1); drawPhoneCanvas();" title="Prev Frame">←</button>
-          <button class="secondary icon-only" onclick="selectFrame(currentFrameIdx+1); drawPhoneCanvas();" title="Next Frame">→</button>
-        </div>
-      </div>
+    <!-- Collapsible Color & Brush Popover -->
+    <div id="pdColorPop" class="pd-popover">
       <div id="pdSwatches" class="pd-swatches"></div>
+      <div class="row" style="justify-content:space-between;">
+        <label style="font-size:0.8rem;">Brush Size: <span id="pdSizeVal">1</span>px
+          <input id="pdSize" type="range" min="1" max="5" value="1" style="width:120px;"
+                 oninput="document.getElementById('pdSizeVal').textContent=this.value; document.getElementById('brushSize').value=this.value; document.getElementById('brushSizeVal').textContent=this.value;">
+        </label>
+        <button class="secondary" onclick="closePhonePopovers()">Close</button>
+      </div>
+    </div>
+
+    <!-- Collapsible Frames Popover -->
+    <div id="pdFramePop" class="pd-popover">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row" style="gap:6px;">
+          <button class="secondary" onclick="selectFrame(currentFrameIdx-1); drawPhoneCanvas();">← Prev</button>
+          <button class="secondary" onclick="selectFrame(currentFrameIdx+1); drawPhoneCanvas();">Next →</button>
+          <button class="secondary" onclick="addBlankFrame(); drawPhoneCanvas();"><svg class="ic"><use href="#ic-plus"/></svg> New</button>
+          <button class="secondary" onclick="duplicateCurrentFrame(); drawPhoneCanvas();"><svg class="ic"><use href="#ic-copy"/></svg> Dup</button>
+          <button class="danger" onclick="clearGrid(); drawPhoneCanvas();"><svg class="ic"><use href="#ic-trash"/></svg> Clear</button>
+        </div>
+        <button class="secondary" onclick="closePhonePopovers()">Close</button>
+      </div>
+    </div>
+
+    <!-- Single-Row Compact Bottom Dock (~44px) -->
+    <div class="pd-dock">
+      <button class="secondary" onclick="closePhoneDrawMode()" title="Exit">✕</button>
+      <button id="pdColorDot" class="pd-color-dot" onclick="togglePhonePopover('pdColorPop')" title="Colors &amp; Brush"></button>
+      <button id="pd-tool-draw" class="secondary active" onclick="setPhoneTool('draw')" title="Draw"><svg class="ic"><use href="#ic-pencil"/></svg></button>
+      <button id="pd-tool-erase" class="secondary" onclick="setPhoneTool('erase')" title="Eraser"><svg class="ic"><use href="#ic-eraser"/></svg></button>
+      <button id="pd-tool-fill" class="secondary" onclick="setPhoneTool('fill')" title="Fill"><svg class="ic"><use href="#ic-bucket"/></svg></button>
+      <button class="secondary" onclick="undoCanvas(); drawPhoneCanvas();" title="Undo"><svg class="ic"><use href="#ic-undo"/></svg></button>
+      <button class="secondary" onclick="redoCanvas(); drawPhoneCanvas();" title="Redo"><svg class="ic"><use href="#ic-redo"/></svg></button>
+      <button class="secondary" onclick="togglePhonePopover('pdFramePop')" title="Frames"><span id="pdFrameLbl">#1/1</span></button>
+      <button class="success" onclick="sendPhoneDrawing()" title="Send to Panel"><svg class="ic"><use href="#ic-send"/></svg></button>
     </div>
   </div>
 
@@ -2114,6 +2128,23 @@
     let phoneDrawing = false;
     let phoneLastPos = null;
 
+    function closePhonePopovers() {
+      document.getElementById("pdColorPop").classList.remove("open");
+      document.getElementById("pdFramePop").classList.remove("open");
+    }
+
+    function togglePhonePopover(id) {
+      const el = document.getElementById(id);
+      const wasOpen = el.classList.contains("open");
+      closePhonePopovers();
+      if (!wasOpen) el.classList.add("open");
+    }
+
+    function updatePhoneColorDot() {
+      const dot = document.getElementById("pdColorDot");
+      if (dot) dot.style.background = document.getElementById("brushColor").value;
+    }
+
     (function initPhoneSwatches() {
       const bar = document.getElementById("pdSwatches");
       SWATCHES.forEach(({ hex, name }) => {
@@ -2123,13 +2154,16 @@
         b.title = name;
         b.onclick = () => {
           document.getElementById("brushColor").value = hex;
+          updatePhoneColorDot();
           if (drawTool === "erase") setPhoneTool("draw");
+          closePhonePopovers();
         };
         bar.appendChild(b);
       });
     })();
 
     function setPhoneTool(t) {
+      closePhonePopovers();
       setDrawTool(t);
       ["draw", "erase", "fill"].forEach(id => {
         const el = document.getElementById(`pd-tool-${id}`);
@@ -2138,15 +2172,18 @@
     }
 
     function openPhoneDrawMode() {
+      closePhonePopovers();
       document.getElementById("phoneDrawOverlay").classList.add("open");
       document.body.style.overflow = "hidden";
       document.getElementById("pdSize").value = document.getElementById("brushSize").value;
       document.getElementById("pdSizeVal").textContent = document.getElementById("brushSize").value;
+      updatePhoneColorDot();
       setPhoneTool(drawTool === "pick" ? "draw" : drawTool);
       drawPhoneCanvas();
     }
 
     function closePhoneDrawMode() {
+      closePhonePopovers();
       document.getElementById("phoneDrawOverlay").classList.remove("open");
       document.body.style.overflow = "";
       drawCanvas();
@@ -2207,6 +2244,7 @@
       if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
 
       if (isStart) {
+        closePhonePopovers();
         pushUndo();
         if (drawTool === "fill") {
           floodFill(ix, iy, [...currentGrid()[iy][ix]], hexToRgb(document.getElementById("brushColor").value));
