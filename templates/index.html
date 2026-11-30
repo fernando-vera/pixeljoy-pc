@@ -53,7 +53,14 @@
     input[type="text"].wide { flex: 1; min-width: 180px; }
     button {
       background: #2563eb; color: #fff; border: none; border-radius: 8px;
-      padding: 6px 12px; font-size: 0.83rem; cursor: pointer; font-weight: 600;
+      padding: 6px 11px; font-size: 0.83rem; cursor: pointer; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    button.icon-only { padding: 6px 8px; }
+    .ic {
+      width: 15px; height: 15px; flex: 0 0 auto;
+      stroke: currentColor; fill: none; stroke-width: 2;
+      stroke-linecap: round; stroke-linejoin: round;
     }
     button:hover { filter: brightness(1.12); }
     button.secondary { background: #262e40; color: var(--text); }
@@ -131,19 +138,50 @@
   </style>
 </head>
 <body>
+  <!-- Inline Lucide-style SVG Icon Sprite Sheet (offline, crisp on HiDPI) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none;">
+    <symbol id="ic-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></symbol>
+    <symbol id="ic-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="ic-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></symbol>
+    <symbol id="ic-brush" viewBox="0 0 24 24"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></symbol>
+    <symbol id="ic-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+    <symbol id="ic-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></symbol>
+    <symbol id="ic-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+    <symbol id="ic-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+    <symbol id="ic-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></symbol>
+    <symbol id="ic-bucket" viewBox="0 0 24 24"><path d="m19 11-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11Z"/><path d="m5 2 5 5"/><path d="M2 13h15"/><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4Z"/></symbol>
+    <symbol id="ic-pipette" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></symbol>
+    <symbol id="ic-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+    <symbol id="ic-redo" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></symbol>
+    <symbol id="ic-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+    <symbol id="ic-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="ic-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></symbol>
+    <symbol id="ic-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+    <symbol id="ic-timer" viewBox="0 0 24 24"><line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="14" x2="15" y2="11"/><circle cx="12" cy="14" r="8"/></symbol>
+    <symbol id="ic-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
+    <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+    <symbol id="ic-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  </svg>
   <div class="wrap">
     <!-- Persistent Top Utility Bar -->
     <div class="topbar">
       <div class="brand">
+        <svg class="ic" style="width:20px;height:20px;color:var(--accent);"><use href="#ic-sparkles"/></svg>
         <h1>PixelJoy Studio</h1>
         <span id="statusBadge" class="badge">Disconnected</span>
       </div>
       <div class="row">
-        <button id="scanBtn" onclick="scanDevices()">Scan BLE</button>
+        <button id="scanBtn" onclick="scanDevices()"><svg class="ic"><use href="#ic-bt"/></svg> Scan BLE</button>
         <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled>Disconnect</button>
-        <button class="success" onclick="setPower(true)">ON</button>
-        <button class="danger" onclick="setPower(false)">OFF</button>
-        <label>Bright <span id="brightVal">70</span>%
+        <button class="success" onclick="setPower(true)" title="Power ON"><svg class="ic"><use href="#ic-power"/></svg> ON</button>
+        <button class="danger" onclick="setPower(false)" title="Power OFF"><svg class="ic"><use href="#ic-power"/></svg> OFF</button>
+        <label title="Brightness"><svg class="ic"><use href="#ic-sun"/></svg> <span id="brightVal">70</span>%
           <input id="brightness" type="range" min="1" max="100" value="70" style="width:76px;"
                  oninput="document.getElementById('brightVal').textContent=this.value"
                  onchange="setBrightness(this.value)" />
@@ -159,14 +197,14 @@
 
     <!-- Collapsible BLE Scan Results -->
     <div id="scanDrawer" class="card" style="display:none;">
-      <h2>Bluetooth Devices <label><input type="checkbox" id="showAll"> Show all BLE</label></h2>
+      <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:5px;"><use href="#ic-bt"/></svg>Bluetooth Devices</span> <label><input type="checkbox" id="showAll"> Show all BLE</label></h2>
       <div id="devices" class="device-list"></div>
     </div>
 
     <!-- Persistent Global Live LED Simulator -->
     <div class="card">
       <h2>
-        <span>Live LED Simulator (<span id="simDims">64×16</span>) <span id="simLabel" style="color:var(--muted); font-weight:400;">— Ready</span></span>
+        <span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-eye"/></svg>Live LED Simulator (<span id="simDims">64×16</span>) <span id="simLabel" style="color:var(--muted); font-weight:400;">— Ready</span></span>
         <span id="sceneBadge" class="badge" style="display:none;">Scene Playing</span>
       </h2>
       <div class="matrix-wrap" style="display:flex; justify-content:center;">
@@ -176,11 +214,11 @@
 
     <!-- Studio Navigation Tabs -->
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('text', this)">1. Text</button>
-      <button class="tab-btn" onclick="switchTab('draw', this)">2. Draw &amp; Animate</button>
-      <button class="tab-btn" onclick="switchTab('photo', this)">3. Photo &amp; Pan GIF</button>
-      <button class="tab-btn" onclick="switchTab('presets', this)">4. Presets, Clock &amp; Timer</button>
-      <button class="tab-btn" onclick="switchTab('scenes', this)">5. Scenes (<span id="sceneCount">0</span>)</button>
+      <button class="tab-btn active" onclick="switchTab('text', this)"><svg class="ic"><use href="#ic-type"/></svg> Text</button>
+      <button class="tab-btn" onclick="switchTab('draw', this)"><svg class="ic"><use href="#ic-brush"/></svg> Draw &amp; Animate</button>
+      <button class="tab-btn" onclick="switchTab('photo', this)"><svg class="ic"><use href="#ic-image"/></svg> Photo &amp; Pan GIF</button>
+      <button class="tab-btn" onclick="switchTab('presets', this)"><svg class="ic"><use href="#ic-sparkles"/></svg> Presets, Clock &amp; Timer</button>
+      <button class="tab-btn" onclick="switchTab('scenes', this)"><svg class="ic"><use href="#ic-layers"/></svg> Scenes (<span id="sceneCount">0</span>)</button>
     </div>
 
     <!-- TAB 1: TEXT -->
@@ -206,9 +244,9 @@
           <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:62px;" oninput="scheduleTextPreview()"></label>
         </div>
         <div class="row" style="margin-top:12px;">
-          <button class="secondary" onclick="scheduleTextPreview(0)">Preview</button>
-          <button onclick="sendText()">Send to Panel</button>
-          <button class="success" onclick="addTextToScene()">+ Add to Scene</button>
+          <button class="secondary" onclick="scheduleTextPreview(0)"><svg class="ic"><use href="#ic-eye"/></svg> Preview</button>
+          <button onclick="sendText()"><svg class="ic"><use href="#ic-send"/></svg> Send to Panel</button>
+          <button class="success" onclick="addTextToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
         </div>
       </div>
     </div>
@@ -234,20 +272,20 @@
           </label>
         </div>
         <div class="row" style="margin-bottom: 10px;">
-          <button id="tool-draw" class="secondary active" onclick="setDrawTool('draw')">Draw</button>
-          <button id="tool-erase" class="secondary" onclick="setDrawTool('erase')">Eraser</button>
-          <button id="tool-fill" class="secondary" onclick="setDrawTool('fill')">Fill Bucket</button>
-          <button id="tool-pick" class="secondary" onclick="setDrawTool('pick')">Eyedropper</button>
-          <button class="secondary" onclick="undoCanvas()" title="Ctrl+Z">Undo</button>
-          <button class="secondary" onclick="redoCanvas()" title="Ctrl+Y">Redo</button>
+          <button id="tool-draw" class="secondary active" onclick="setDrawTool('draw')" title="Draw"><svg class="ic"><use href="#ic-pencil"/></svg> Draw</button>
+          <button id="tool-erase" class="secondary" onclick="setDrawTool('erase')" title="Eraser (LED Off)"><svg class="ic"><use href="#ic-eraser"/></svg> Eraser</button>
+          <button id="tool-fill" class="secondary" onclick="setDrawTool('fill')" title="Flood Fill"><svg class="ic"><use href="#ic-bucket"/></svg> Fill</button>
+          <button id="tool-pick" class="secondary" onclick="setDrawTool('pick')" title="Eyedropper"><svg class="ic"><use href="#ic-pipette"/></svg> Pick</button>
+          <button class="secondary icon-only" onclick="undoCanvas()" title="Undo (Ctrl+Z)"><svg class="ic"><use href="#ic-undo"/></svg></button>
+          <button class="secondary icon-only" onclick="redoCanvas()" title="Redo (Ctrl+Y)"><svg class="ic"><use href="#ic-redo"/></svg></button>
           <label title="Show faint ghost of previous frame while animating"><input id="onionSkin" type="checkbox" onchange="drawCanvas()"> Onion Skin</label>
-          <button class="secondary" onclick="shiftFrame(-1,0)" title="Shift Left">←</button>
-          <button class="secondary" onclick="shiftFrame(1,0)" title="Shift Right">→</button>
-          <button class="secondary" onclick="shiftFrame(0,-1)" title="Shift Up">↑</button>
-          <button class="secondary" onclick="shiftFrame(0,1)" title="Shift Down">↓</button>
-          <button class="secondary" onclick="flipFrame('h')">Flip H</button>
-          <button class="secondary" onclick="flipFrame('v')">Flip V</button>
-          <button class="secondary" onclick="clearGrid()">Clear</button>
+          <button class="secondary icon-only" onclick="shiftFrame(-1,0)" title="Shift Left">←</button>
+          <button class="secondary icon-only" onclick="shiftFrame(1,0)" title="Shift Right">→</button>
+          <button class="secondary icon-only" onclick="shiftFrame(0,-1)" title="Shift Up">↑</button>
+          <button class="secondary icon-only" onclick="shiftFrame(0,1)" title="Shift Down">↓</button>
+          <button class="secondary" onclick="flipFrame('h')" title="Flip Horizontal">Flip H</button>
+          <button class="secondary" onclick="flipFrame('v')" title="Flip Vertical">Flip V</button>
+          <button class="secondary" onclick="clearGrid()" title="Clear Frame"><svg class="ic"><use href="#ic-trash"/></svg> Clear</button>
         </div>
 
         <div class="matrix-wrap">
@@ -258,12 +296,12 @@
         <div style="margin-top: 12px;">
           <div class="row" style="margin-bottom: 8px;">
             <strong style="font-size:0.85rem; color:var(--accent);">Frames (<span id="frameCountLabel">1</span>)</strong>
-            <button class="secondary" onclick="addBlankFrame()">+ New Blank</button>
-            <button class="secondary" onclick="duplicateCurrentFrame()">Duplicate Frame</button>
-            <button class="secondary" onclick="moveCurrentFrame(-1)">Move ←</button>
-            <button class="secondary" onclick="moveCurrentFrame(1)">Move →</button>
-            <button class="danger" onclick="deleteCurrentFrame()">Delete</button>
-            <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()">Play Preview</button>
+            <button class="secondary" onclick="addBlankFrame()"><svg class="ic"><use href="#ic-plus"/></svg> New</button>
+            <button class="secondary" onclick="duplicateCurrentFrame()"><svg class="ic"><use href="#ic-copy"/></svg> Duplicate</button>
+            <button class="secondary icon-only" onclick="moveCurrentFrame(-1)" title="Move Frame Left">←</button>
+            <button class="secondary icon-only" onclick="moveCurrentFrame(1)" title="Move Frame Right">→</button>
+            <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
+            <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
             <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="55" style="width:60px;"></label>
             <label><input id="animBounce" type="checkbox"> Bounce</label>
           </div>
@@ -271,9 +309,9 @@
         </div>
 
         <div class="row" style="margin-top: 12px;">
-          <button class="secondary" onclick="sendPixels()">Send Current Frame</button>
-          <button onclick="sendAnimation()">Send Animation (GIF)</button>
-          <button class="success" onclick="addDrawToScene()">+ Add to Scene</button>
+          <button class="secondary" onclick="sendPixels()"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
+          <button onclick="sendAnimation()"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
+          <button class="success" onclick="addDrawToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
         </div>
       </div>
     </div>
@@ -284,9 +322,9 @@
         <h2>Upload Photo or GIF (Interactive Crop &amp; Pan GIF)</h2>
         <div class="row">
           <input id="imageFile" type="file" accept="image/*" onchange="loadCropImage(event)" />
-          <button id="sendCropBtn" onclick="sendCroppedImage()" disabled>Send Cropped Frame</button>
-          <button id="sendGifBtn" class="secondary" onclick="uploadGif()" style="display:none;">Send Raw GIF</button>
-          <button id="addPhotoSceneBtn" class="success" onclick="addCroppedPhotoToScene()" disabled>+ Add Crop to Scene</button>
+          <button id="sendCropBtn" onclick="sendCroppedImage()" disabled><svg class="ic"><use href="#ic-send"/></svg> Send Crop</button>
+          <button id="sendGifBtn" class="secondary" onclick="uploadGif()" style="display:none;"><svg class="ic"><use href="#ic-send"/></svg> Send Raw GIF</button>
+          <button id="addPhotoSceneBtn" class="success" onclick="addCroppedPhotoToScene()" disabled><svg class="ic"><use href="#ic-plus"/></svg> Add Crop to Scene</button>
         </div>
         <div id="cropArea" class="crop-area">
           <div class="crop-box-wrap">
@@ -328,14 +366,14 @@
         </h2>
         <div id="presetGrid" class="grid3"></div>
         <div class="row" style="margin-top:12px;">
-          <button onclick="sendSelectedPreset()">Send Preset to Panel</button>
-          <button class="success" onclick="addPresetToScene()">+ Add Preset to Scene</button>
+          <button onclick="sendSelectedPreset()"><svg class="ic"><use href="#ic-send"/></svg> Send Preset</button>
+          <button class="success" onclick="addPresetToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add Preset to Scene</button>
         </div>
       </div>
 
       <div class="grid2">
         <div class="card">
-          <h2>Firmware Clock</h2>
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-clock"/></svg>Firmware Clock</span></h2>
           <div class="row">
             <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:58px;" oninput="previewClock()"></label>
             <label><input id="clock24" type="checkbox" checked onchange="previewClock()"> 24h</label>
@@ -343,14 +381,14 @@
             <label>Color <input id="clockColor" type="color" value="#38bdf8" oninput="previewClock()"></label>
           </div>
           <div class="row" style="margin-top:10px;">
-            <button class="secondary" onclick="previewClock()">Preview</button>
-            <button onclick="sendClock()">Show Clock</button>
-            <button class="success" onclick="addClockToScene()">+ Add to Scene</button>
+            <button class="secondary" onclick="previewClock()"><svg class="ic"><use href="#ic-eye"/></svg> Preview</button>
+            <button onclick="sendClock()"><svg class="ic"><use href="#ic-send"/></svg> Show Clock</button>
+            <button class="success" onclick="addClockToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
           </div>
         </div>
 
         <div class="card">
-          <h2>Countdown Timer &amp; Stopwatch</h2>
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-timer"/></svg>Countdown Timer &amp; Stopwatch</span></h2>
           <div class="row">
             <label>Mode
               <select id="timerMode">
@@ -363,9 +401,9 @@
             <label>Color <input id="timerColor" type="color" value="#38bdf8"></label>
           </div>
           <div class="row" style="margin-top:10px;">
-            <button class="success" onclick="startTimer()">Start</button>
-            <button class="secondary" onclick="pauseTimer()">Pause</button>
-            <button class="secondary" onclick="resetTimer()">Reset</button>
+            <button class="success" onclick="startTimer()"><svg class="ic"><use href="#ic-play"/></svg> Start</button>
+            <button class="secondary" onclick="pauseTimer()"><svg class="ic"><use href="#ic-pause"/></svg> Pause</button>
+            <button class="secondary" onclick="resetTimer()"><svg class="ic"><use href="#ic-reset"/></svg> Reset</button>
             <span id="timerReadout" style="font-family:monospace; font-size:1rem; font-weight:700; color:var(--accent); margin-left:6px;">01:00</span>
           </div>
         </div>
@@ -375,18 +413,18 @@
     <!-- TAB 5: SCENES (PLAYLIST SEQUENCER) -->
     <div id="tab-scenes" class="tab-pane">
       <div class="card">
-        <h2>Scene Playlist Sequencer</h2>
+        <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-layers"/></svg>Scene Playlist Sequencer</span></h2>
         <p class="hint" style="margin-top:0; margin-bottom:10px;">
-          Combine Text, Draw Animations, Cropped Photos, Presets, and Clock into a looping show. Use <strong>+ Add to Scene</strong> on any tab.
+          Combine Text, Draw Animations, Cropped Photos, Presets, and Clock into a looping show. Use <strong>Add to Scene</strong> on any tab.
         </p>
         <div class="row" style="margin-bottom: 12px;">
-          <button class="success" onclick="playScene()">Play Scene on Panel</button>
-          <button class="danger" onclick="stopScene()">Stop Scene</button>
+          <button class="success" onclick="playScene()"><svg class="ic"><use href="#ic-play"/></svg> Play Scene</button>
+          <button class="danger" onclick="stopScene()"><svg class="ic"><use href="#ic-stop"/></svg> Stop</button>
           <label><input id="sceneLoop" type="checkbox" checked> Loop continuously</label>
-          <button class="secondary" onclick="saveSceneJson()">Save JSON</button>
-          <button class="secondary" onclick="document.getElementById('sceneLoadInput').click()">Load JSON</button>
+          <button class="secondary" onclick="saveSceneJson()"><svg class="ic"><use href="#ic-download"/></svg> Save JSON</button>
+          <button class="secondary" onclick="document.getElementById('sceneLoadInput').click()"><svg class="ic"><use href="#ic-upload"/></svg> Load JSON</button>
           <input id="sceneLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSceneJson(event)" />
-          <button class="secondary" onclick="clearScene()">Clear All</button>
+          <button class="secondary" onclick="clearScene()"><svg class="ic"><use href="#ic-trash"/></svg> Clear All</button>
         </div>
         <div id="sceneList" style="display:grid; gap:8px;"></div>
       </div>
@@ -796,7 +834,7 @@
         animPreviewPlaying = false;
         stopSimAnim();
         btn.classList.remove("active");
-        btn.textContent = "Play Preview";
+        btn.innerHTML = '<svg class="ic"><use href="#ic-play"/></svg> Play';
         renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
         return;
       }
@@ -807,7 +845,7 @@
       const delayMs = Math.round(160 - (Math.max(0, Math.min(100, speed)) / 100) * 130);
       animPreviewPlaying = true;
       btn.classList.add("active");
-      btn.textContent = "Pause Preview";
+      btn.innerHTML = '<svg class="ic"><use href="#ic-pause"/></svg> Pause';
       playSimFrames(seq, delayMs, `Draw Animation (${animFrames.length} frames)`);
     }
 
