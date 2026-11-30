@@ -105,6 +105,7 @@ def api_text():
     font_mode = int(body.get("font_mode", 1))
     speed = int(body.get("speed", 50))
     font_size = int(body.get("font_size", 11))
+    auto_fit = bool(body.get("auto_fit", False))
     try:
         ble.show_text(
             text=text,
@@ -113,6 +114,7 @@ def api_text():
             font_mode=font_mode,
             speed=speed,
             font_size=font_size,
+            auto_fit=auto_fit,
         )
         return jsonify({"ok": True})
     except Exception as exc:

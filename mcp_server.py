@@ -73,13 +73,15 @@ def display_text(
     color: str = "#00ff88",
     bg_color: str = "#000000",
     font_size: int = 11,
+    auto_fit: bool = True,
     scroll: bool = False,
     direction: str = "left",
     speed: int = 40,
 ) -> dict[str, Any]:
     """Display text on the LED matrix.
 
-    When scroll=False (default), renders crisp centered text onto the frame using font_size (6-16).
+    When scroll=False (default), renders crisp centered text onto the frame; auto_fit=True
+    automatically picks the largest font size (down to 4px) that fits the screen.
     When scroll=True, renders a clean looping GIF scrolling 'left' or 'right'.
     """
     _ensure_connected()
@@ -93,8 +95,9 @@ def display_text(
         font_mode=mode,
         speed=max(0, min(100, speed)),
         font_size=font_size,
+        auto_fit=auto_fit,
     )
-    return {"ok": True, "text": text, "scroll": scroll, "direction": direction}
+    return {"ok": True, "text": text, "scroll": scroll, "direction": direction, "auto_fit": auto_fit}
 
 
 @mcp.tool()

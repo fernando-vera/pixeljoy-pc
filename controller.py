@@ -30,7 +30,7 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
 
 def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     try:
-        return ImageFont.load_default(size=max(6, size))
+        return ImageFont.load_default(size=max(4, size))
     except TypeError:
         return ImageFont.load_default()
 
@@ -55,17 +55,39 @@ def render_text_png(
     bg_color: tuple[int, int, int] = (0, 0, 0),
     font_size: int = 11,
     orientation: int = 0,
+    auto_fit: bool = False,
 ) -> bytes:
     """Render centered static text onto a logical frame, then rotate to physical panel."""
     img = Image.new("RGB", (logical_w, logical_h), bg_color)
     draw = ImageDraw.Draw(img)
-    font = _load_font(min(logical_h, font_size))
     msg = text or " "
+
+    if auto_fit:
+        chosen_font = _load_font(4)
+        for sz in range(logical_h, 3, -1):
+            candidate = _load_font(sz)
+            b = draw.textbbox((0, 0), msg, font=candidate)
+            if (b[2] - b[0]) <= logical_w and (b[3] - b[1]) <= logical_h:
+                chosen_font = candidate
+                break
+        font = chosen_font
+    else:
+        font = _load_font(min(logical_h, font_size))
+
     bbox = draw.textbbox((0, 0), msg, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    x = (logical_w - tw) // 2 - bbox[0]
-    y = (logical_h - th) // 2 - bbox[1]
-    draw.text((x, y), msg, fill=color, font=font)
+    if tw > logical_w and auto_fit:
+        # Render at full width then scale horizontally to fit without clipping
+        wide = Image.new("RGB", (tw + 2, logical_h), bg_color)
+        wd = ImageDraw.Draw(wide)
+        wy = (logical_h - th) // 2 - bbox[1]
+        wd.text((1 - bbox[0], wy), msg, fill=color, font=font)
+        img = wide.resize((logical_w, logical_h), Image.Resampling.LANCZOS)
+    else:
+        x = (logical_w - tw) // 2 - bbox[0]
+        y = (logical_h - th) // 2 - bbox[1]
+        draw.text((x, y), msg, fill=color, font=font)
+
     phys = _orient_image(img, orientation)
     px = phys.load()
     pw, ph = phys.size
@@ -320,6 +342,7 @@ class BleController:
         font_mode: int,
         speed: int,
         font_size: int = 11,
+        auto_fit: bool = False,
     ) -> None:
         pj = self._require_panel()
         lw, lh = self.logical_size()
@@ -333,6 +356,7 @@ class BleController:
                 bg_color=bg,
                 font_size=font_size,
                 orientation=self.orientation,
+                auto_fit=auto_fit,
             )
             await pj.show_png(png)
             return
@@ -449,6 +473,7 @@ class BleController:
         font_mode: int,
         speed: int,
         font_size: int = 11,
+        auto_fit: bool = False,
     ) -> None:
         self.run(
             self._show_text(
@@ -458,6 +483,7 @@ class BleController:
                 font_mode=font_mode,
                 speed=speed,
                 font_size=font_size,
+                auto_fit=auto_fit,
             ),
             timeout=30.0,
         )

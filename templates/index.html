@@ -148,7 +148,8 @@
         <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." />
         <label>Color <input id="textColor" type="color" value="#00ff88"></label>
         <label><input id="useBg" type="checkbox"> BG <input id="bgColor" type="color" value="#000000"></label>
-        <label>Size <input id="textSize" type="number" min="6" max="16" value="11" style="width:60px;"></label>
+        <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:60px;"></label>
+        <label><input id="textAutoFit" type="checkbox" checked> Auto-fit</label>
         <label>Mode
           <select id="textMode">
             <option value="0">Static</option>
@@ -782,6 +783,7 @@
           use_bg: document.getElementById("useBg").checked,
           bg_color: document.getElementById("bgColor").value,
           font_size: Number(document.getElementById("textSize").value),
+          auto_fit: document.getElementById("textAutoFit").checked,
           font_mode: Number(document.getElementById("textMode").value),
           speed: Number(document.getElementById("textSpeed").value),
         });
