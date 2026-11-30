@@ -483,15 +483,24 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             ai_animator.execute_frame_script("import os\ndef render_frame(b,t,n,w,h): return b", img, 64, 16, 2)
 
         client = web_app.app.test_client()
-        with patch.object(ai_animator, "call_claude_cli", return_value=good_code):
+        # Google Gemini CLI is #1 default
+        with patch.object(ai_animator, "call_gemini_cli", return_value=good_code):
             res = client.post("/api/animation/ai", json={"prompt": "sparkle", "mode": "generate", "frames": 4})
             self.assertEqual(res.status_code, 200)
-            self.assertEqual(res.get_json()["provider"], "claude-haiku")
+            self.assertEqual(res.get_json()["provider"], "google-gemini")
             self.assertEqual(len(res.get_json()["frames"]), 4)
 
-        # Auto-fallback from Claude -> Gemini -> Script when LLMs fail
+        # Auto-fallback Google -> Claude Haiku
+        with patch.object(ai_animator, "call_gemini_cli", side_effect=RuntimeError("auth")), \
+             patch.object(ai_animator, "call_claude_cli", return_value=good_code):
+            res_fb = client.post("/api/animation/ai", json={"prompt": "sparkle", "mode": "generate", "frames": 4})
+            self.assertEqual(res_fb.status_code, 200)
+            self.assertEqual(res_fb.get_json()["provider"], "claude-haiku")
+
+        # Auto-fallback Google -> Claude -> Gemini API -> Ollama -> Script when all LLMs fail
         sample_grid = [[[56, 189, 248] for _ in range(64)] for _ in range(16)]
-        with patch.object(ai_animator, "call_claude_cli", side_effect=RuntimeError("quota")), \
+        with patch.object(ai_animator, "call_gemini_cli", side_effect=RuntimeError("auth")), \
+             patch.object(ai_animator, "call_claude_cli", side_effect=RuntimeError("quota")), \
              patch.object(ai_animator, "call_gemini_api", side_effect=RuntimeError("no key")), \
              patch.object(ai_animator, "call_ollama", side_effect=RuntimeError("offline")):
             res2 = client.post("/api/animation/ai", json={"prompt": "ocean waves", "mode": "animate", "grid": sample_grid, "frames": 6})

@@ -431,9 +431,9 @@
           <button onclick="runAutoAnimate()"><svg class="ic"><use href="#ic-sparkles"/></svg> Auto-Animate</button>
         </div>
 
-        <!-- Claude CLI (Haiku) AI Generate & AI Animate -->
+        <!-- AI Generate & AI Animate (Google default -> Claude fallback) -->
         <div class="row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
-          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>Claude AI (Haiku):</strong>
+          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>AI Studio (Google → Claude):</strong>
           <input id="aiPromptInput" class="wide" type="text" placeholder="e.g. waves crashing onto the sand and starfish wiggling..." />
           <button id="aiAnimBtn" onclick="runAiAnimation('animate')"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate Drawing</button>
           <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')"><svg class="ic"><use href="#ic-plus"/></svg> AI Generate New</button>
@@ -1769,8 +1769,8 @@
       if (!prompt) return showToast("Enter a prompt first!", "err");
       const b1 = document.getElementById("aiAnimBtn"), b2 = document.getElementById("aiGenBtn");
       b1.disabled = true; b2.disabled = true;
-      logMsg(`Asking Claude Haiku to ${mode} "${prompt}"...`);
-      showToast(`Claude Haiku is ${mode === "animate" ? "animating" : "generating"}...`);
+      logMsg(`Asking AI (Google → Claude) to ${mode} "${prompt}"...`);
+      showToast(`AI is ${mode === "animate" ? "animating" : "generating"}...`);
       try {
         const data = await postJson("/api/animation/ai", {
           prompt,
@@ -1789,6 +1789,7 @@
         showToast(`Generated ${animFrames.length} frames (${prov})`);
       } catch (e) {
         logMsg(`Error: ${e.message}`);
+        showToast(e.message, "err");
       } finally {
         b1.disabled = false; b2.disabled = false;
       }

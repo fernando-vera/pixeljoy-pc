@@ -1,4 +1,4 @@
-"""Claude CLI-powered AI pixel-art generator and drawing animator."""
+"""AI pixel-art generator and drawing animator (Google Gemini CLI default -> Claude CLI fallback)."""
 
 from __future__ import annotations
 
@@ -170,6 +170,36 @@ def execute_frame_script(
     return frames
 
 
+def call_gemini_cli(prompt: str, model: str = "gemini-2.5-flash", timeout: float = 75.0) -> str:
+    """Invoke Google Gemini CLI using the user's Google account (default: gemini-2.5-flash)."""
+    exe = shutil.which("gemini")
+    if not exe and os.name == "nt":
+        candidate = Path(os.environ.get("APPDATA", "")) / "npm" / "gemini.cmd"
+        if candidate.exists():
+            exe = str(candidate)
+    if not exe:
+        raise RuntimeError("`gemini` CLI not found in PATH.")
+    cmd = [exe, "-p", "Follow the instructions on stdin and output ONLY valid Python code.", "-o", "text"]
+    if model:
+        cmd += ["-m", model]
+    proc = subprocess.run(
+        cmd,
+        input=prompt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        raise RuntimeError(f"Gemini CLI failed (exit {proc.returncode}): {err[:240]}")
+    out = proc.stdout.strip()
+    if not out:
+        raise RuntimeError("Gemini CLI returned empty output (run `gemini` once to sign in with Google).")
+    return out
+
+
 def call_claude_cli(prompt: str, model: str = "haiku", timeout: float = 75.0) -> str:
     """Invoke the locally installed Claude Code CLI using the user's subscription (default: haiku)."""
     exe = shutil.which("claude")
@@ -254,6 +284,17 @@ def _pick_script_style_from_prompt(prompt: str) -> str:
     return "wave"
 
 
+def _has_lit_pixels(img: Image.Image) -> bool:
+    px = img.load()
+    w, h = img.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b = px[x, y]
+            if r + g + b >= 20:
+                return True
+    return False
+
+
 def ai_generate_or_animate(
     user_prompt: str,
     mode: str,
@@ -262,7 +303,7 @@ def ai_generate_or_animate(
     height: int,
     num_frames: int = 16,
 ) -> dict[str, Any]:
-    """Generate or animate pixel art with automatic fallback: Claude CLI -> Gemini API -> Ollama -> Script."""
+    """Generate or animate pixel art with automatic fallback: Google Gemini CLI -> Claude CLI -> Gemini API -> Ollama -> Script."""
     text = (user_prompt or "").strip()
     if not text:
         raise ValueError("Please enter a prompt describing what to generate or animate.")
@@ -272,8 +313,9 @@ def ai_generate_or_animate(
 
     errors: list[str] = []
     providers = [
+        ("google-gemini", lambda: call_gemini_cli(prompt)),
         ("claude-haiku", lambda: call_claude_cli(prompt)),
-        ("gemini", lambda: call_gemini_api(prompt)),
+        ("gemini-api", lambda: call_gemini_api(prompt)),
         ("ollama", lambda: call_ollama(prompt)),
     ]
     for name, fn in providers:
@@ -285,8 +327,8 @@ def ai_generate_or_animate(
         except Exception as exc:
             errors.append(f"{name}: {exc}")
 
-    # Graceful offline fallback for animating an existing drawing
-    if mode == "animate" and base_grid:
+    # Graceful offline fallback ONLY when animating an existing non-blank drawing
+    if mode == "animate" and base_grid and _has_lit_pixels(base_img):
         style = _pick_script_style_from_prompt(text)
         frames = auto_animate_grid(base_grid, style=style, logical_w=width, logical_h=height, num_frames=num_frames)
         return {
@@ -298,6 +340,6 @@ def ai_generate_or_animate(
         }
 
     raise RuntimeError(
-        "No LLM provider succeeded (" + " | ".join(errors) + "). "
-        "Sign in via `claude auth login` or add GEMINI_API_KEY to .env."
+        "No AI provider succeeded (" + " | ".join(errors) + "). "
+        "Sign in with Google by running `gemini` in PowerShell, or refresh Claude with `claude auth login`."
     )
