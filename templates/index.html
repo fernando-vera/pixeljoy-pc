@@ -674,11 +674,18 @@
     <div id="pdColorPop" class="pd-popover">
       <div id="pdSwatches" class="pd-swatches"></div>
       <div class="row" style="justify-content:space-between;">
-        <label style="font-size:0.8rem;">Brush Size: <span id="pdSizeVal">1</span>px
-          <input id="pdSize" type="range" min="1" max="5" value="1" style="width:120px;"
+        <div class="row" style="gap:8px;">
+          <label style="font-size:0.8rem;">Custom
+            <input id="pdCustomColor" type="color" value="#ff3b30" style="width:36px;height:30px;padding:0;border:none;background:none;"
+                   oninput="document.getElementById('brushColor').value=this.value; updatePhoneColorDot(); if(drawTool==='erase') setPhoneTool('draw');" />
+          </label>
+          <button id="pd-tool-pick" class="secondary" onclick="setPhoneTool('pick')" title="Eyedropper"><svg class="ic"><use href="#ic-pipette"/></svg> Pick</button>
+        </div>
+        <label style="font-size:0.8rem;">Size <span id="pdSizeVal">1</span>px
+          <input id="pdSize" type="range" min="1" max="5" value="1" style="width:92px;"
                  oninput="document.getElementById('pdSizeVal').textContent=this.value; document.getElementById('brushSize').value=this.value; document.getElementById('brushSizeVal').textContent=this.value;">
         </label>
-        <button class="secondary" onclick="closePhonePopovers()">Close</button>
+        <button class="secondary" onclick="closePhonePopovers()">Done</button>
       </div>
     </div>
 
@@ -2160,8 +2167,11 @@
     }
 
     function updatePhoneColorDot() {
+      const val = document.getElementById("brushColor").value;
       const dot = document.getElementById("pdColorDot");
-      if (dot) dot.style.background = document.getElementById("brushColor").value;
+      if (dot) dot.style.background = val;
+      const picker = document.getElementById("pdCustomColor");
+      if (picker) picker.value = val;
     }
 
     (function initPhoneSwatches() {
@@ -2184,7 +2194,7 @@
     function setPhoneTool(t) {
       closePhonePopovers();
       setDrawTool(t);
-      ["draw", "erase", "fill"].forEach(id => {
+      ["draw", "erase", "fill", "pick"].forEach(id => {
         const el = document.getElementById(`pd-tool-${id}`);
         if (el) el.classList.toggle("active", id === t);
       });
@@ -2265,6 +2275,15 @@
 
       if (isStart) {
         closePhonePopovers();
+        if (drawTool === "pick") {
+          const [r, g, b] = currentGrid()[iy][ix];
+          if (r || g || b) {
+            document.getElementById("brushColor").value = rgbToHex(r, g, b);
+            updatePhoneColorDot();
+          }
+          setPhoneTool("draw");
+          return;
+        }
         pushUndo();
         if (drawTool === "fill") {
           floodFill(ix, iy, [...currentGrid()[iy][ix]], hexToRgb(document.getElementById("brushColor").value));
