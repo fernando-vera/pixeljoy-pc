@@ -2154,10 +2154,20 @@
       renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
     }
 
+    function isPhoneLandscape() {
+      return window.innerWidth > window.innerHeight;
+    }
+
     function drawPhoneCanvas() {
-      // Render W x H rotated 90° clockwise into (H cols x W rows) so the 64-long strip runs vertically!
-      const cols = H, rows = W;
-      const cell = Math.max(14, Math.min(22, Math.floor((window.innerWidth - 28) / cols)));
+      const landscape = isPhoneLandscape();
+      const cols = landscape ? W : H;
+      const rows = landscape ? H : W;
+      const stage = document.querySelector(".pd-stage");
+      const availW = Math.max(240, window.innerWidth - 24);
+      const availH = Math.max(160, (stage ? stage.clientHeight : window.innerHeight - 170) - 16);
+      const cell = landscape
+        ? Math.max(6, Math.min(20, Math.floor(Math.min(availW / cols, availH / rows))))
+        : Math.max(14, Math.min(22, Math.floor(availW / cols)));
       phoneCanvas.width = cols * cell;
       phoneCanvas.height = rows * cell;
       document.getElementById("pdFrameLbl").textContent = `#${currentFrameIdx + 1}/${animFrames.length}`;
@@ -2168,8 +2178,8 @@
 
       for (let py = 0; py < rows; py++) {
         for (let px = 0; px < cols; px++) {
-          const gx = py;
-          const gy = (H - 1) - px;
+          const gx = landscape ? px : py;
+          const gy = landscape ? py : (H - 1) - px;
           const [r, gg, b] = g[gy][gx];
           if (r || gg || b) {
             phoneCtx.fillStyle = `rgb(${r},${gg},${b})`;
@@ -2179,19 +2189,20 @@
           } else {
             phoneCtx.fillStyle = "#141821";
           }
-          phoneCtx.fillRect(px * cell + 1, py * cell + 1, cell - 2, cell - 2);
+          phoneCtx.fillRect(px * cell + 1, py * cell + 1, Math.max(1, cell - 2), Math.max(1, cell - 2));
         }
       }
     }
 
     function paintPhoneAt(ev, isStart = false) {
       const rect = phoneCanvas.getBoundingClientRect();
-      const cols = H, rows = W;
+      const landscape = isPhoneLandscape();
+      const cols = landscape ? W : H;
+      const rows = landscape ? H : W;
       const fpx = ((ev.clientX - rect.left) / rect.width) * cols;
       const fpy = ((ev.clientY - rect.top) / rect.height) * rows;
-      // Map vertical canvas (fpx, fpy) -> horizontal grid (gx, gy)
-      const fx = fpy;
-      const fy = H - fpx;
+      const fx = landscape ? fpx : fpy;
+      const fy = landscape ? fpy : (H - fpx);
       const ix = Math.floor(fx), iy = Math.floor(fy);
       if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
 
@@ -2215,6 +2226,14 @@
       phoneLastPos = { x: fx, y: fy };
       drawPhoneCanvas();
     }
+
+    function _onPhoneViewportChange() {
+      if (document.getElementById("phoneDrawOverlay").classList.contains("open")) {
+        setTimeout(drawPhoneCanvas, 80);
+      }
+    }
+    window.addEventListener("resize", _onPhoneViewportChange);
+    window.addEventListener("orientationchange", _onPhoneViewportChange);
 
     phoneCanvas.addEventListener("mousedown", e => { phoneDrawing = true; phoneLastPos = null; paintPhoneAt(e, true); });
     window.addEventListener("mouseup", () => { phoneDrawing = false; phoneLastPos = null; });
