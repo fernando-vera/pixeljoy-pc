@@ -30,11 +30,6 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
 
 def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     sz = max(4, size)
-    for fname in ("arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"):
-        try:
-            return ImageFont.truetype(fname, sz)
-        except OSError:
-            continue
     try:
         return ImageFont.load_default(size=sz)
     except TypeError:
@@ -60,12 +55,23 @@ def _draw_crisp_text(
     font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
     color: tuple[int, int, int],
 ) -> None:
-    """Draw text with a crisp alpha threshold so thin 1px strokes (like '!') stay sharp on LEDs."""
-    mask = Image.new("L", img.size, 0)
-    ImageDraw.Draw(mask).text(pos, msg, fill=255, font=font)
-    mask = mask.point(lambda v: 255 if v >= 128 else 0)
-    fg = Image.new("RGB", img.size, color)
-    img.paste(fg, (0, 0), mask)
+    ImageDraw.Draw(img).text(pos, msg, fill=color, font=font)
+
+
+def _split_two_lines(msg: str) -> tuple[str, str] | None:
+    words = msg.split()
+    if len(words) < 2:
+        return None
+    best = None
+    best_diff = 10**9
+    for i in range(1, len(words)):
+        a = " ".join(words[:i])
+        b = " ".join(words[i:])
+        diff = abs(len(a) - len(b))
+        if diff < best_diff:
+            best_diff = diff
+            best = (a, b)
+    return best
 
 
 def render_text_png(
@@ -109,14 +115,48 @@ def render_text_image(
     msg = text or " "
 
     if auto_fit:
-        chosen_font = _load_font(4)
-        for sz in range(logical_h, 3, -1):
+        # 1. Try single line at readable sizes (logical_h down to 10px)
+        chosen_font = None
+        for sz in range(logical_h, 9, -1):
             candidate = _load_font(sz)
             b = draw.textbbox((0, 0), msg, font=candidate)
             if (b[2] - b[0]) <= logical_w - 2 and (b[3] - b[1]) <= logical_h:
                 chosen_font = candidate
                 break
-        font = chosen_font
+
+        # 2. If single line won't fit at >= 8px and there are multiple words, wrap to 2 lines
+        lines = _split_two_lines(msg) if chosen_font is None else None
+        if lines is not None:
+            l1, l2 = lines
+            line_max_h = max(6, logical_h // 2)
+            two_font = _load_font(6)
+            for sz in range(line_max_h + 1, 5, -1):
+                cand = _load_font(sz)
+                b1 = draw.textbbox((0, 0), l1, font=cand)
+                b2 = draw.textbbox((0, 0), l2, font=cand)
+                if max(b1[2] - b1[0], b2[2] - b2[0]) <= logical_w - 2 and (b1[3] - b1[1] + b2[3] - b2[1]) <= logical_h - 1:
+                    two_font = cand
+                    break
+            b1 = draw.textbbox((0, 0), l1, font=two_font)
+            b2 = draw.textbbox((0, 0), l2, font=two_font)
+            h1, h2 = b1[3] - b1[1], b2[3] - b2[1]
+            top_pad = max(0, (logical_h - (h1 + h2 + 1)) // 2)
+            x1 = (logical_w - (b1[2] - b1[0])) // 2 - b1[0]
+            y1 = top_pad - b1[1]
+            x2 = (logical_w - (b2[2] - b2[0])) // 2 - b2[0]
+            y2 = top_pad + h1 + 1 - b2[1]
+            _draw_crisp_text(img, (x1, y1), l1, two_font, color)
+            _draw_crisp_text(img, (x2, y2), l2, two_font, color)
+            return img
+
+        if chosen_font is None:
+            for sz in range(9, 3, -1):
+                candidate = _load_font(sz)
+                b = draw.textbbox((0, 0), msg, font=candidate)
+                if (b[2] - b[0]) <= logical_w - 2 and (b[3] - b[1]) <= logical_h:
+                    chosen_font = candidate
+                    break
+        font = chosen_font or _load_font(6)
     else:
         font = _load_font(min(logical_h, font_size))
 
