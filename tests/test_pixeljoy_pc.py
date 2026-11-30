@@ -414,6 +414,48 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             m_sb.assert_called_once()
             m_txt.assert_called_once()
 
+    def test_global_dim_auto_animate_and_local_sprite_library(self) -> None:
+        # Global dim scales output pixels
+        white = Image.new("RGB", (64, 16), (200, 100, 50))
+        fs = C.DisplayFrameSet(frames=[white])
+        dim_png = fs.to_png_bytes(orientation=0, dim=0.25)
+        px = Image.open(io.BytesIO(dim_png)).convert("RGB").getpixel((0, 0))
+        self.assertEqual(px, (50, 25, 12))
+
+        self.assertEqual(mcp_server.set_dim(30)["dim"], 30)
+        mcp_server.set_dim(100)
+
+        # Auto-animate all 7 styles
+        sample_grid = [[[0, 120, 255] if x > 32 else [240, 220, 160] for x in range(64)] for _ in range(16)]
+        for style in ("wave", "shimmer", "bounce", "scroll_left", "scroll_right", "pulse", "snow"):
+            frames = C.auto_animate_grid(sample_grid, style, 64, 16, num_frames=8)
+            self.assertEqual(len(frames), 8)
+            self.assertEqual(len(frames[0]), 16)
+            self.assertEqual(len(frames[0][0]), 64)
+
+        # Flask endpoints: /api/dim, /api/animation/auto, /api/sprites CRUD, lan_url in /api/status
+        client = web_app.app.test_client()
+        st = client.get("/api/status").get_json()
+        self.assertIn("lan_url", st)
+        self.assertIn("dim", st)
+
+        self.assertEqual(client.post("/api/dim", json={"percent": 40}).get_json()["dim"], 40)
+        client.post("/api/dim", json={"percent": 100})
+
+        ares = client.post("/api/animation/auto", json={"grid": sample_grid, "style": "wave", "frames": 8})
+        self.assertEqual(ares.status_code, 200)
+        self.assertEqual(len(ares.get_json()["frames"]), 8)
+
+        sres = client.post("/api/sprites", json={"name": "unit_test_beach", "frames": [sample_grid]})
+        self.assertEqual(sres.status_code, 200)
+        names = [s["name"] for s in client.get("/api/sprites").get_json()["sprites"]]
+        self.assertIn("unit_test_beach", names)
+        gres = client.get("/api/sprites/unit_test_beach")
+        self.assertEqual(gres.status_code, 200)
+        self.assertEqual(len(gres.get_json()["frames"]), 1)
+        dres = client.delete("/api/sprites/unit_test_beach")
+        self.assertEqual(dres.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

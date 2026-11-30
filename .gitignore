@@ -4,3 +4,4 @@ __pycache__/
 venv/
 .env
 .pixeljoy_last_device.json
+saved_sprites/

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
+import socket
 import threading
 import webbrowser
+from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from controller import BleController, grids_to_frame_set, parse_hex_color, render_scoreboard_frame
+from controller import BleController, auto_animate_grid, grids_to_frame_set, parse_hex_color, render_scoreboard_frame
 from presets import PresetEffectFactory
 from runners import ScenePlayer, TimerRunner
 from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, fetch_weather_text
@@ -22,6 +25,23 @@ pomodoro_runner = PomodoroRunner(ble)
 notifier = NotificationManager(ble)
 
 _PRESET_THUMB_CACHE: dict[str, bytes] = {}
+SAVED_SPRITES_DIR = Path(__file__).resolve().parent / "saved_sprites"
+SAVED_SPRITES_DIR.mkdir(exist_ok=True)
+
+
+def get_lan_ip() -> str:
+    """Return this PC's local Wi-Fi/LAN IPv4 address for phones/iPads on the same network."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except Exception:
+        return "127.0.0.1"
+
+
+def _safe_sprite_name(name: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", (name or "").strip()).strip("_")
+    return cleaned[:48] or "untitled"
 
 
 def _stop_background_shows() -> None:
@@ -55,6 +75,7 @@ def api_status():
         {
             "ok": True,
             **ble.status(),
+            "lan_url": f"http://{get_lan_ip()}:5055",
             "timer": timer_runner.status(),
             "scene": scene_player.status(),
             "sysmon": sysmon_runner.status(),
@@ -129,6 +150,17 @@ def api_orientation():
         deg = ble.set_orientation(degrees)
         lw, lh = ble.logical_size()
         return jsonify({"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/dim")
+def api_dim():
+    body = request.get_json(silent=True) or {}
+    percent = int(body.get("percent", 100))
+    try:
+        pct = ble.set_dim(percent)
+        return jsonify({"ok": True, "dim": pct})
     except Exception as exc:
         return api_error(exc)
 
@@ -257,6 +289,77 @@ def api_animation_export():
         )
     except Exception as exc:
         return api_error(exc)
+
+
+@app.post("/api/animation/auto")
+def api_animation_auto():
+    body = request.get_json(silent=True) or {}
+    grid = body.get("grid")
+    if not isinstance(grid, list):
+        return api_error(ValueError("Missing base pixel grid"))
+    style = str(body.get("style", "wave"))
+    num_frames = int(body.get("frames", 16))
+    lw, lh = ble.logical_size()
+    frames = auto_animate_grid(grid, style=style, logical_w=lw, logical_h=lh, num_frames=num_frames)
+    return jsonify({"ok": True, "style": style, "frames": frames})
+
+
+# --- Local Saved Sprite Library (shared across LAN devices) ---
+
+
+@app.get("/api/sprites")
+def api_list_sprites():
+    items = []
+    for p in sorted(SAVED_SPRITES_DIR.glob("*.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            items.append(
+                {
+                    "name": p.stem,
+                    "frames": len(d.get("frames") or []),
+                    "width": d.get("width", 64),
+                    "height": d.get("height", 16),
+                }
+            )
+        except Exception:
+            continue
+    return jsonify({"ok": True, "sprites": items})
+
+
+@app.post("/api/sprites")
+def api_save_sprite():
+    body = request.get_json(silent=True) or {}
+    name = _safe_sprite_name(body.get("name", ""))
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames:
+        return api_error(ValueError("Missing frames"))
+    lw, lh = ble.logical_size()
+    payload = {
+        "name": name,
+        "width": int(body.get("width", lw)),
+        "height": int(body.get("height", lh)),
+        "speed": int(body.get("speed", 55)),
+        "bounce": bool(body.get("bounce", False)),
+        "frames": frames,
+    }
+    (SAVED_SPRITES_DIR / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8")
+    return jsonify({"ok": True, "name": name, "frames": len(frames)})
+
+
+@app.get("/api/sprites/<name>")
+def api_get_sprite(name: str):
+    path = SAVED_SPRITES_DIR / f"{_safe_sprite_name(name)}.json"
+    if not path.exists():
+        return api_error(FileNotFoundError(f"Sprite '{name}' not found"), 404)
+    return jsonify({"ok": True, **json.loads(path.read_text(encoding="utf-8"))})
+
+
+@app.delete("/api/sprites/<name>")
+def api_delete_sprite(name: str):
+    path = SAVED_SPRITES_DIR / f"{_safe_sprite_name(name)}.json"
+    if path.exists():
+        path.unlink()
+    return jsonify({"ok": True, "name": name})
 
 
 @app.post("/api/image")
@@ -557,7 +660,9 @@ def api_weather():
 
 
 if __name__ == "__main__":
-    url = "http://127.0.0.1:5055"
-    print(f"PixelJoy Studio running at {url}")
-    threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    app.run(host="127.0.0.1", port=5055, debug=False, use_reloader=False)
+    lan_ip = get_lan_ip()
+    local_url = "http://127.0.0.1:5055"
+    print(f"PixelJoy Studio running locally at {local_url}")
+    print(f"Network (Phone / iPad / PC):     http://{lan_ip}:5055")
+    threading.Timer(0.8, lambda: webbrowser.open(local_url)).start()
+    app.run(host="0.0.0.0", port=5055, debug=False, use_reloader=False)

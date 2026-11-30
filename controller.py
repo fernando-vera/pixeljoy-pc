@@ -133,18 +133,24 @@ class DisplayFrameSet:
             "frames": out_frames,
         }
 
-    def to_png_bytes(self, orientation: int = 0) -> bytes:
+    def _apply_dim(self, img: Image.Image, dim: float) -> Image.Image:
+        factor = max(0.05, min(1.0, float(dim)))
+        if factor >= 0.999:
+            return img
+        return img.point(lambda v: int(round(v * factor)))
+
+    def to_png_bytes(self, orientation: int = 0, dim: float = 1.0) -> bytes:
         """Encode the first frame as a panel-oriented PNG."""
-        phys = orient_image(self.frames[0], orientation)
+        phys = orient_image(self._apply_dim(self.frames[0], dim), orientation)
         px = phys.load()
         pw, ph = phys.size
         return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
 
-    def to_gif_bytes(self, orientation: int = 0, colors: int = 32) -> tuple[bytes, int]:
+    def to_gif_bytes(self, orientation: int = 0, colors: int = 32, dim: float = 1.0) -> tuple[bytes, int]:
         """Encode all frames as a panel-oriented looping GIF."""
         _, gif_speed = speed_to_timing(self.speed)
         pal_frames = [
-            orient_image(f, orientation).convert("P", palette=Image.ADAPTIVE, colors=colors)
+            orient_image(self._apply_dim(f, dim), orientation).convert("P", palette=Image.ADAPTIVE, colors=colors)
             for f in self.frames
         ]
         buf = io.BytesIO()
@@ -489,6 +495,88 @@ def render_spectrum_frame(
     return DisplayFrameSet(frames=[img], delay_ms=0, label="Live Audio Visualizer")
 
 
+def auto_animate_grid(
+    grid: list[list[list[int]]],
+    style: str,
+    logical_w: int,
+    logical_h: int,
+    num_frames: int = 16,
+) -> list[list[list[list[int]]]]:
+    """Procedurally animate a single 2D RGB drawing into a seamless multi-frame animation.
+
+    Supported styles: 'wave', 'shimmer', 'bounce', 'scroll_left', 'scroll_right', 'pulse', 'snow'.
+    """
+    import math
+
+    # Normalize base grid to exact logical_h x logical_w
+    base = [
+        [
+            list(grid[y][x][:3]) if (y < len(grid) and x < len(grid[y]) and len(grid[y][x]) >= 3) else [0, 0, 0]
+            for x in range(logical_w)
+        ]
+        for y in range(logical_h)
+    ]
+    n = max(4, min(32, int(num_frames)))
+    key = (style or "wave").strip().lower()
+    rng = random.Random(2026)
+    flakes = [(rng.randrange(logical_w), rng.randrange(logical_h), rng.choice((1, 2))) for _ in range(max(12, logical_w // 4))]
+    sparkle_pts = [(x, y, rng.randrange(n)) for y in range(logical_h) for x in range(logical_w) if sum(base[y][x]) > 40 and rng.random() < 0.22]
+
+    out: list[list[list[list[int]]]] = []
+    for t in range(n):
+        theta = (t / n) * 2 * math.pi
+        frame = [[[0, 0, 0] for _ in range(logical_w)] for _ in range(logical_h)]
+        if key == "wave":
+            for y in range(logical_h):
+                dx = int(round(math.sin(theta + y * 0.65) * 1.4))
+                for x in range(logical_w):
+                    sx = max(0, min(logical_w - 1, x - dx))
+                    frame[y][x] = list(base[y][sx])
+        elif key == "shimmer":
+            for y in range(logical_h):
+                for x in range(logical_w):
+                    frame[y][x] = list(base[y][x])
+            for sx, sy, ph in sparkle_pts:
+                tw = 0.5 + 0.5 * math.sin(theta + (ph / n) * 2 * math.pi)
+                if tw > 0.72:
+                    r, g, b = base[sy][sx]
+                    boost = int(110 * (tw - 0.72) / 0.28)
+                    frame[sy][sx] = [min(255, r + boost), min(255, g + boost), min(255, b + boost)]
+        elif key == "bounce":
+            dy = int(round(math.sin(theta) * 1.6))
+            for y in range(logical_h):
+                sy = y - dy
+                if 0 <= sy < logical_h:
+                    for x in range(logical_w):
+                        frame[y][x] = list(base[sy][x])
+        elif key in ("scroll_left", "scroll_right"):
+            shift = int(round((t / n) * logical_w))
+            if key == "scroll_right":
+                shift = -shift
+            for y in range(logical_h):
+                for x in range(logical_w):
+                    frame[y][x] = list(base[y][(x + shift) % logical_w])
+        elif key == "pulse":
+            scale = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(theta))
+            for y in range(logical_h):
+                for x in range(logical_w):
+                    r, g, b = base[y][x]
+                    frame[y][x] = [int(r * scale), int(g * scale), int(b * scale)]
+        elif key == "snow":
+            for y in range(logical_h):
+                for x in range(logical_w):
+                    frame[y][x] = list(base[y][x])
+            frac = t / n
+            for fx, fy, loops in flakes:
+                sy = int(round(fy + frac * logical_h * loops)) % logical_h
+                sx = (fx + int(round(math.sin(theta + fy)))) % logical_w
+                frame[sy][sx] = [235, 245, 255]
+        else:
+            frame = [[list(px) for px in row] for row in base]
+        out.append(frame)
+    return out
+
+
 class BleController:
     """Manages a persistent PixelJoy BLE session on a dedicated asyncio thread."""
 
@@ -502,6 +590,7 @@ class BleController:
         self._device_info: dict[str, Any] | None = None
         self._last_scan: dict[str, Found] = {}
         self.orientation: int = 0
+        self.dim: float = 1.0  # Global software dimmer (0.05..1.0)
         self.last_address: str = self._load_last_address()
 
     def _load_last_address(self) -> str:
@@ -543,11 +632,17 @@ class BleController:
         self.orientation = deg
         return self.orientation
 
+    def set_dim(self, percent: int) -> int:
+        pct = max(5, min(100, int(percent)))
+        self.dim = pct / 100.0
+        return pct
+
     def status(self) -> dict[str, Any]:
         lw, lh = self.logical_size()
         return {
             "connected": self.connected,
             "orientation": self.orientation,
+            "dim": int(round(self.dim * 100)),
             "logical_width": lw,
             "logical_height": lh,
             "last_address": self.last_address,
@@ -588,10 +683,10 @@ class BleController:
     async def _send_frame_set(self, frame_set: DisplayFrameSet, colors: int = 32) -> None:
         pj = self._require_panel()
         if frame_set.is_animated:
-            gif_bytes, gif_speed = frame_set.to_gif_bytes(self.orientation, colors=colors)
+            gif_bytes, gif_speed = frame_set.to_gif_bytes(self.orientation, colors=colors, dim=self.dim)
             await pj.show_gif(gif_bytes, speed=gif_speed)
         else:
-            await pj.show_png(frame_set.to_png_bytes(self.orientation))
+            await pj.show_png(frame_set.to_png_bytes(self.orientation, dim=self.dim))
 
     async def _scan(self, show_all: bool = False) -> list[dict[str, Any]]:
         found = await ble_scan(timeout=6.0, show_all=show_all)

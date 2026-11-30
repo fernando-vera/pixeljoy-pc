@@ -83,7 +83,7 @@
       overflow: auto; padding: 10px; background: #06070a;
       border-radius: 10px; border: 1px solid var(--border);
     }
-    canvas#matrix { display: block; image-rendering: pixelated; cursor: crosshair; border: 1px solid #222; }
+    canvas#matrix { display: block; image-rendering: pixelated; cursor: crosshair; border: 1px solid #222; touch-action: none; }
     .swatches { display: inline-flex; gap: 4px; align-items: center; }
     .swatch {
       width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25);
@@ -126,7 +126,7 @@
     .crop-area { display: none; margin-top: 12px; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
     .crop-area.visible { display: flex; }
     .crop-box-wrap { background: #06070a; border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
-    canvas#cropSource { display: block; cursor: grab; max-width: 100%; border: 1px solid #222; }
+    canvas#cropSource { display: block; cursor: grab; max-width: 100%; border: 1px solid #222; touch-action: none; }
     canvas#cropSource:active { cursor: grabbing; }
     canvas#cropPreview { display: block; image-rendering: pixelated; border: 1px solid #333; background: #000; }
     .hint { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
@@ -190,16 +190,22 @@
         <svg class="ic" style="width:20px;height:20px;color:var(--accent);"><use href="#ic-sparkles"/></svg>
         <h1>PixelJoy Studio</h1>
         <span id="statusBadge" class="badge">Disconnected</span>
+        <span id="lanBadge" class="badge" title="Open this URL on any phone, iPad, or PC on your Wi-Fi">LAN: ...</span>
       </div>
       <div class="row">
         <button id="scanBtn" onclick="scanDevices()"><svg class="ic"><use href="#ic-bt"/></svg> Scan BLE</button>
         <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled>Disconnect</button>
         <button class="success" onclick="setPower(true)" title="Power ON"><svg class="ic"><use href="#ic-power"/></svg> ON</button>
         <button class="danger" onclick="setPower(false)" title="Power OFF"><svg class="ic"><use href="#ic-power"/></svg> OFF</button>
-        <label title="Brightness"><svg class="ic"><use href="#ic-sun"/></svg> <span id="brightVal">70</span>%
-          <input id="brightness" type="range" min="1" max="100" value="70" style="width:76px;"
+        <label title="Hardware Brightness"><svg class="ic"><use href="#ic-sun"/></svg> <span id="brightVal">70</span>%
+          <input id="brightness" type="range" min="1" max="100" value="70" style="width:68px;"
                  oninput="document.getElementById('brightVal').textContent=this.value"
                  onchange="setBrightness(this.value)" />
+        </label>
+        <label title="Global Software Dimmer (5-100%, scales RGB for night-light dimming)">Dim <span id="dimVal">100</span>%
+          <input id="globalDim" type="range" min="5" max="100" value="100" style="width:68px;"
+                 oninput="document.getElementById('dimVal').textContent=this.value"
+                 onchange="setGlobalDim(this.value)" />
         </label>
         <div class="row" style="gap:4px;">
           <button class="secondary orient-btn active" data-deg="0" onclick="setOrientation(0)">0°</button>
@@ -335,10 +341,35 @@
           <button class="secondary" onclick="sendPixels()"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
           <button onclick="sendAnimation()"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
           <button class="success" onclick="addDrawToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
-          <button class="secondary" onclick="saveSpriteJson()"><svg class="ic"><use href="#ic-download"/></svg> Save Project</button>
-          <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()"><svg class="ic"><use href="#ic-upload"/></svg> Load Project</button>
-          <input id="spriteLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSpriteJson(event)" />
           <button class="secondary" onclick="exportSpriteGif()"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
+        </div>
+
+        <!-- 1-Click Script Auto-Animate -->
+        <div class="row" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
+          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>Auto-Animate Drawing:</strong>
+          <select id="autoAnimStyle">
+            <option value="wave" selected>Wave / Ripple (Water &amp; Flags)</option>
+            <option value="shimmer">Shimmer / Sparkle</option>
+            <option value="bounce">Bounce / Bob</option>
+            <option value="scroll_left">Scroll Left</option>
+            <option value="scroll_right">Scroll Right</option>
+            <option value="pulse">Pulse / Breathe</option>
+            <option value="snow">Snow Overlay</option>
+          </select>
+          <button onclick="runAutoAnimate()"><svg class="ic"><use href="#ic-sparkles"/></svg> Auto-Animate</button>
+        </div>
+
+        <!-- Local Saved Drawings Library (Shared across PC, Phone, iPad) -->
+        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
+          <div class="row" style="margin-bottom: 8px;">
+            <strong style="font-size:0.83rem; color:var(--accent);">Saved Drawings (Local PC Library)</strong>
+            <input id="spriteNameInput" type="text" placeholder="Drawing name (e.g. Beach)..." style="min-width:190px;" />
+            <button class="success" onclick="saveSpriteLocal()"><svg class="ic"><use href="#ic-download"/></svg> Save Local</button>
+            <button class="secondary" onclick="saveSpriteJson()">Download JSON</button>
+            <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()">Import JSON</button>
+            <input id="spriteLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSpriteJson(event)" />
+          </div>
+          <div id="savedSpritesList" class="row"></div>
         </div>
       </div>
     </div>
@@ -839,6 +870,21 @@
       if (drawing) { drawing = false; lastStrokePos = null; renderTimeline(); }
     });
     canvas.addEventListener("mousemove", e => { if (drawing && drawTool !== "fill" && drawTool !== "pick") paintAt(e, e.buttons === 2, false); });
+
+    // Touch / iPad / Phone drawing support
+    canvas.addEventListener("touchstart", e => {
+      e.preventDefault();
+      if (!e.touches.length) return;
+      drawing = true; lastStrokePos = null;
+      paintAt(e.touches[0], false, true);
+    }, { passive: false });
+    canvas.addEventListener("touchmove", e => {
+      e.preventDefault();
+      if (drawing && e.touches.length && drawTool !== "fill" && drawTool !== "pick") paintAt(e.touches[0], false, false);
+    }, { passive: false });
+    canvas.addEventListener("touchend", () => {
+      if (drawing) { drawing = false; lastStrokePos = null; renderTimeline(); }
+    });
 
     function clearGrid() {
       pushUndo();
@@ -1499,6 +1545,13 @@
       const badge = document.getElementById("statusBadge");
       const disc = document.getElementById("disconnectBtn");
       updateOrientationButtons(data.orientation || 0);
+      if (typeof data.dim === "number") {
+        document.getElementById("globalDim").value = data.dim;
+        document.getElementById("dimVal").textContent = data.dim;
+      }
+      if (data.lan_url) {
+        document.getElementById("lanBadge").textContent = `Phone/iPad: ${data.lan_url}`;
+      }
       if (data.logical_width && data.logical_height && (data.logical_width !== W || data.logical_height !== H)) {
         resizeCanvas(data.logical_width, data.logical_height);
       }
@@ -1542,6 +1595,99 @@
     async function disconnectDevice() { await postJson("/api/disconnect"); logMsg("Disconnected."); await refreshStatus(); }
     async function setPower(on) { try { await postJson("/api/power", { on }); logMsg(`Power -> ${on ? "ON" : "OFF"}`); } catch (e) { logMsg(`Error: ${e.message}`); } }
     async function setBrightness(level) { try { await postJson("/api/brightness", { level: Number(level) }); logMsg(`Brightness -> ${level}%`); } catch (e) { logMsg(`Error: ${e.message}`); } }
+    async function setGlobalDim(percent) {
+      try {
+        const d = await postJson("/api/dim", { percent: Number(percent) });
+        logMsg(`Global Dim -> ${d.dim}% (applies to all frames sent)`);
+        showToast(`Global Dim set to ${d.dim}%`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    // --- 1-Click Script Auto-Animate & Local PC Sprite Library ---
+    async function runAutoAnimate() {
+      const style = document.getElementById("autoAnimStyle").value;
+      try {
+        const data = await postJson("/api/animation/auto", { grid: currentGrid(), style, frames: 16 });
+        animFrames = data.frames;
+        undoStacks = animFrames.map(() => []);
+        redoStacks = animFrames.map(() => []);
+        selectFrame(0);
+        if (!animPreviewPlaying) toggleAnimPreview();
+        else { toggleAnimPreview(); toggleAnimPreview(); }
+        logMsg(`Auto-animated (${style}, ${animFrames.length} frames).`);
+        showToast(`Generated ${animFrames.length}-frame "${style}" animation!`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function loadSavedSprites() {
+      try {
+        const data = await (await fetch("/api/sprites")).json();
+        const el = document.getElementById("savedSpritesList");
+        el.innerHTML = "";
+        if (!data.sprites || !data.sprites.length) {
+          el.innerHTML = `<span class="hint" style="margin:0;">No saved drawings yet. Name your drawing and click Save Local.</span>`;
+          return;
+        }
+        data.sprites.forEach(s => {
+          const wrap = document.createElement("div");
+          wrap.className = "row";
+          wrap.style.cssText = "background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:4px 8px;gap:6px;";
+          const btn = document.createElement("button");
+          btn.className = "secondary";
+          btn.style.padding = "3px 8px";
+          btn.textContent = `${s.name} (${s.frames}f)`;
+          btn.onclick = () => loadSavedSprite(s.name);
+          const del = document.createElement("button");
+          del.className = "danger";
+          del.style.padding = "3px 7px";
+          del.textContent = "×";
+          del.title = `Delete ${s.name}`;
+          del.onclick = () => deleteSavedSprite(s.name);
+          wrap.append(btn, del);
+          el.appendChild(wrap);
+        });
+      } catch (_) {}
+    }
+
+    async function saveSpriteLocal() {
+      const name = (document.getElementById("spriteNameInput").value || "").trim() || `drawing_${Date.now().toString().slice(-4)}`;
+      try {
+        const d = await postJson("/api/sprites", {
+          name, width: W, height: H,
+          speed: Number(document.getElementById("animSpeed").value),
+          bounce: document.getElementById("animBounce").checked,
+          frames: animFrames,
+        });
+        document.getElementById("spriteNameInput").value = d.name;
+        logMsg(`Saved "${d.name}" (${d.frames} frames) to local PC library.`);
+        showToast(`Saved "${d.name}" locally!`);
+        loadSavedSprites();
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function loadSavedSprite(name) {
+      try {
+        const d = await (await fetch(`/api/sprites/${encodeURIComponent(name)}`)).json();
+        if (!d.ok) throw new Error(d.error || "Load failed");
+        animFrames = d.frames;
+        undoStacks = animFrames.map(() => []);
+        redoStacks = animFrames.map(() => []);
+        document.getElementById("spriteNameInput").value = d.name || name;
+        if (typeof d.speed === "number") document.getElementById("animSpeed").value = d.speed;
+        if (typeof d.bounce === "boolean") document.getElementById("animBounce").checked = d.bounce;
+        selectFrame(0);
+        logMsg(`Loaded "${name}" (${animFrames.length} frames).`);
+        showToast(`Loaded "${name}"`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function deleteSavedSprite(name) {
+      try {
+        await fetch(`/api/sprites/${encodeURIComponent(name)}`, { method: "DELETE" });
+        loadSavedSprites();
+        showToast(`Deleted "${name}"`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
     async function sendText() {
       try {
         await postJson("/api/text", {
@@ -1796,6 +1942,7 @@
     resizeCanvas(W, H);
     refreshStatus();
     loadPresets();
+    loadSavedSprites();
     renderSceneList();
     scheduleTextPreview(0);
   </script>

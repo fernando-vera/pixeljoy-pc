@@ -70,11 +70,18 @@ def set_power(on: bool) -> dict[str, Any]:
 
 @mcp.tool()
 def set_brightness(level: int) -> dict[str, Any]:
-    """Set panel brightness from 1 (dimmest) to 100 (brightest)."""
+    """Set panel hardware brightness from 1 (dimmest) to 100 (brightest)."""
     _ensure_connected()
     clamped = max(1, min(100, level))
     ble.brightness(clamped)
     return {"ok": True, "brightness": clamped}
+
+
+@mcp.tool()
+def set_dim(percent: int) -> dict[str, Any]:
+    """Set global software dimmer (5-100%) applied to all rendered frames (goes dimmer than HW 1%)."""
+    pct = ble.set_dim(percent)
+    return {"ok": True, "dim": pct}
 
 
 @mcp.tool()
