@@ -1,4 +1,4 @@
-"""AI pixel-art generator and drawing animator (Google Gemini CLI default -> Claude CLI fallback)."""
+"""AI pixel-art generator and drawing animator (Google Antigravity CLI default -> Claude CLI fallback)."""
 
 from __future__ import annotations
 
@@ -170,33 +170,44 @@ def execute_frame_script(
     return frames
 
 
-def call_gemini_cli(prompt: str, model: str = "gemini-2.5-flash", timeout: float = 75.0) -> str:
-    """Invoke Google Gemini CLI using the user's Google account (default: gemini-2.5-flash)."""
-    exe = shutil.which("gemini")
+def call_antigravity_cli(prompt: str, model: str = "gemini-3.8-flash-low", timeout: float = 75.0) -> str:
+    """Invoke Google Antigravity CLI (`agy`) using the user's signed-in Google account."""
+    exe = shutil.which("agy")
     if not exe and os.name == "nt":
-        candidate = Path(os.environ.get("APPDATA", "")) / "npm" / "gemini.cmd"
+        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
         if candidate.exists():
             exe = str(candidate)
     if not exe:
-        raise RuntimeError("`gemini` CLI not found in PATH.")
-    cmd = [exe, "-p", "Follow the instructions on stdin and output ONLY valid Python code.", "-o", "text"]
+        raise RuntimeError("`agy` (Antigravity CLI) not found.")
+    cmd = [
+        exe,
+        "-p",
+        prompt,
+        "--output-format",
+        "text",
+        "--effort",
+        "low",
+        "--disable-slash-commands",
+        "--print-timeout",
+        f"{int(timeout)}s",
+    ]
     if model:
-        cmd += ["-m", model]
+        cmd += ["--model", model]
     proc = subprocess.run(
         cmd,
-        input=prompt,
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=timeout,
+        timeout=timeout + 10,
+        stdin=subprocess.DEVNULL,
     )
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()
-        raise RuntimeError(f"Gemini CLI failed (exit {proc.returncode}): {err[:240]}")
+        raise RuntimeError(f"Antigravity CLI failed (exit {proc.returncode}): {err[:240]}")
     out = proc.stdout.strip()
     if not out:
-        raise RuntimeError("Gemini CLI returned empty output (run `gemini` once to sign in with Google).")
+        raise RuntimeError("Antigravity CLI returned empty output.")
     return out
 
 
@@ -313,7 +324,7 @@ def ai_generate_or_animate(
 
     errors: list[str] = []
     providers = [
-        ("google-gemini", lambda: call_gemini_cli(prompt)),
+        ("google-antigravity", lambda: call_antigravity_cli(prompt)),
         ("claude-haiku", lambda: call_claude_cli(prompt)),
         ("gemini-api", lambda: call_gemini_api(prompt)),
         ("ollama", lambda: call_ollama(prompt)),
