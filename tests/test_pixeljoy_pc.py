@@ -486,7 +486,18 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
         with patch.object(ai_animator, "call_claude_cli", return_value=good_code):
             res = client.post("/api/animation/ai", json={"prompt": "sparkle", "mode": "generate", "frames": 4})
             self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.get_json()["provider"], "claude-haiku")
             self.assertEqual(len(res.get_json()["frames"]), 4)
+
+        # Auto-fallback from Claude -> Gemini -> Script when LLMs fail
+        sample_grid = [[[56, 189, 248] for _ in range(64)] for _ in range(16)]
+        with patch.object(ai_animator, "call_claude_cli", side_effect=RuntimeError("quota")), \
+             patch.object(ai_animator, "call_gemini_api", side_effect=RuntimeError("no key")), \
+             patch.object(ai_animator, "call_ollama", side_effect=RuntimeError("offline")):
+            res2 = client.post("/api/animation/ai", json={"prompt": "ocean waves", "mode": "animate", "grid": sample_grid, "frames": 6})
+            self.assertEqual(res2.status_code, 200)
+            self.assertIn("script-fallback", res2.get_json()["provider"])
+            self.assertEqual(len(res2.get_json()["frames"]), 6)
 
 
 if __name__ == "__main__":

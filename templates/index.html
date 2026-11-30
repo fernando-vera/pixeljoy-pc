@@ -1784,8 +1784,9 @@
         selectFrame(0);
         if (!animPreviewPlaying) toggleAnimPreview();
         else { toggleAnimPreview(); toggleAnimPreview(); }
-        logMsg(`Claude AI ${mode}d ${animFrames.length} frames!`);
-        showToast(`AI ${mode}d ${animFrames.length} frames!`);
+        const prov = data.provider || "ai";
+        logMsg(`AI ${mode}d ${animFrames.length} frames via ${prov}!`);
+        showToast(`Generated ${animFrames.length} frames (${prov})`);
       } catch (e) {
         logMsg(`Error: ${e.message}`);
       } finally {

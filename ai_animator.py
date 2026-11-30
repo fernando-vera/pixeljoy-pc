@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import colorsys
+import json
 import math
+import os
 import random
 import re
 import shutil
 import subprocess
+import urllib.request
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw
+
+from controller import auto_animate_grid
 
 SAFE_BUILTINS: dict[str, Any] = {
     "abs": abs,
@@ -187,6 +193,67 @@ def call_claude_cli(prompt: str, model: str = "haiku", timeout: float = 75.0) ->
     return proc.stdout.strip()
 
 
+def _load_dotenv_key(name: str) -> str:
+    val = os.environ.get(name, "").strip()
+    if val:
+        return val
+    env_file = Path(__file__).resolve().parent / ".env"
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if s.startswith(f"{name}="):
+                return s.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+def call_gemini_api(prompt: str, model: str = "gemini-2.5-flash", timeout: float = 45.0) -> str:
+    """Call Google Gemini API (free tier available via Google AI Studio) using GEMINI_API_KEY."""
+    api_key = _load_dotenv_key("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set in environment or .env")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    parts = data["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts).strip()
+
+
+def call_ollama(prompt: str, model: str | None = None, timeout: float = 60.0) -> str:
+    """Call a locally running Ollama server if available."""
+    mdl = model or _load_dotenv_key("OLLAMA_MODEL") or "qwen2.5-coder:7b"
+    payload = json.dumps({"model": mdl, "prompt": prompt, "stream": False}).encode("utf-8")
+    req = urllib.request.Request(
+        "http://127.0.0.1:11434/api/generate",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return str(data.get("response", "")).strip()
+
+
+def _pick_script_style_from_prompt(prompt: str) -> str:
+    p = prompt.lower()
+    if any(k in p for k in ("wave", "ocean", "water", "sea", "ripple", "flag", "swim", "wiggle")):
+        return "wave"
+    if any(k in p for k in ("sparkle", "shimmer", "twinkle", "star", "glitter", "glow")):
+        return "shimmer"
+    if any(k in p for k in ("snow", "rain", "fall", "winter", "storm")):
+        return "snow"
+    if any(k in p for k in ("bounce", "jump", "hop", "bob", "dance")):
+        return "bounce"
+    if any(k in p for k in ("right",)):
+        return "scroll_right"
+    if any(k in p for k in ("scroll", "left", "move", "walk", "run", "fly")):
+        return "scroll_left"
+    if any(k in p for k in ("pulse", "breathe", "beat", "flash")):
+        return "pulse"
+    return "wave"
+
+
 def ai_generate_or_animate(
     user_prompt: str,
     mode: str,
@@ -195,14 +262,42 @@ def ai_generate_or_animate(
     height: int,
     num_frames: int = 16,
 ) -> dict[str, Any]:
-    """Generate or animate a pixel-art sequence via Claude CLI."""
+    """Generate or animate pixel art with automatic fallback: Claude CLI -> Gemini API -> Ollama -> Script."""
     text = (user_prompt or "").strip()
     if not text:
         raise ValueError("Please enter a prompt describing what to generate or animate.")
     base_img = grid_to_image(base_grid, width, height)
     summary = summarize_drawing(base_img) if mode == "animate" else ""
     prompt = build_prompt(text, mode, width, height, num_frames, summary)
-    raw = call_claude_cli(prompt)
-    code = extract_python_code(raw)
-    frames = execute_frame_script(code, base_img, width, height, num_frames=num_frames)
-    return {"frames": frames, "code": code, "mode": mode}
+
+    errors: list[str] = []
+    providers = [
+        ("claude-haiku", lambda: call_claude_cli(prompt)),
+        ("gemini", lambda: call_gemini_api(prompt)),
+        ("ollama", lambda: call_ollama(prompt)),
+    ]
+    for name, fn in providers:
+        try:
+            raw = fn()
+            code = extract_python_code(raw)
+            frames = execute_frame_script(code, base_img, width, height, num_frames=num_frames)
+            return {"frames": frames, "code": code, "mode": mode, "provider": name}
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+
+    # Graceful offline fallback for animating an existing drawing
+    if mode == "animate" and base_grid:
+        style = _pick_script_style_from_prompt(text)
+        frames = auto_animate_grid(base_grid, style=style, logical_w=width, logical_h=height, num_frames=num_frames)
+        return {
+            "frames": frames,
+            "code": "",
+            "mode": mode,
+            "provider": f"script-fallback ({style})",
+            "fallback_reason": "; ".join(errors),
+        }
+
+    raise RuntimeError(
+        "No LLM provider succeeded (" + " | ".join(errors) + "). "
+        "Sign in via `claude auth login` or add GEMINI_API_KEY to .env."
+    )
