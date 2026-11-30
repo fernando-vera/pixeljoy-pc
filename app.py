@@ -123,6 +123,7 @@ def api_preview_text():
             bg_color=bg_color,
             font_size=font_size,
             direction=direction,
+            auto_fit=auto_fit,
         )
         delay_ms = int(140 - (max(0, min(100, speed)) / 100.0) * 115)
     else:

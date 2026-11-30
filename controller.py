@@ -184,12 +184,26 @@ def render_scrolling_text_frames(
     bg_color: tuple[int, int, int] = (0, 0, 0),
     font_size: int = 11,
     direction: str = "left",
+    auto_fit: bool = False,
 ) -> list[Image.Image]:
     """Build logical (logical_w x logical_h) RGB frames for clean looping scroll."""
-    font = _load_font(min(logical_h, font_size))
     msg = text or " "
     probe = Image.new("RGB", (1, 1), bg_color)
-    bbox = ImageDraw.Draw(probe).textbbox((0, 0), msg, font=font)
+    probe_draw = ImageDraw.Draw(probe)
+    probe_draw.fontmode = "1"
+
+    if auto_fit:
+        font = _load_font(min(logical_h, 11))
+        for sz in range(logical_h, 7, -1):
+            cand = _load_font(sz)
+            b = probe_draw.textbbox((0, 0), msg, font=cand)
+            if (b[3] - b[1]) <= logical_h - 2:
+                font = cand
+                break
+    else:
+        font = _load_font(min(logical_h, font_size))
+
+    bbox = probe_draw.textbbox((0, 0), msg, font=font)
     tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
 
     gap = max(16, logical_w // 2)
@@ -221,6 +235,7 @@ def render_scrolling_text_gif(
     direction: str = "left",
     speed: int = 50,
     orientation: int = 0,
+    auto_fit: bool = False,
 ) -> tuple[bytes, int]:
     """Render clean looping scroll-left or scroll-right text as an animated GIF.
 
@@ -234,6 +249,7 @@ def render_scrolling_text_gif(
         bg_color=bg_color,
         font_size=font_size,
         direction=direction,
+        auto_fit=auto_fit,
     )
     frames = [
         _orient_image(crop, orientation).convert("P", palette=Image.ADAPTIVE, colors=32)
@@ -475,6 +491,7 @@ class BleController:
                 direction=direction,
                 speed=speed,
                 orientation=self.orientation,
+                auto_fit=auto_fit,
             )
             await pj.show_gif(gif_bytes, speed=gif_speed)
             return
