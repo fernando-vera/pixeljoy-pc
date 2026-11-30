@@ -164,9 +164,20 @@
     <div class="card">
       <h2>5. Live Pixel Canvas (<span id="canvasDims">64×16</span>)</h2>
       <div class="row" style="margin-bottom: 10px;">
-        <label>Brush <input id="brushColor" type="color" value="#ff3b30"></label>
-        <button class="secondary" onclick="eraser=false">Draw</button>
-        <button class="secondary" onclick="eraser=true">Eraser</button>
+        <label>Color <input id="brushColor" type="color" value="#ff3b30"></label>
+        <label>Size: <span id="brushSizeVal">1</span>px
+          <input id="brushSize" type="range" min="1" max="8" value="1"
+                 oninput="document.getElementById('brushSizeVal').textContent=this.value" style="width:90px;">
+        </label>
+        <label>Style
+          <select id="brushStyle">
+            <option value="solid" selected>Solid</option>
+            <option value="gradient">Soft Gradient</option>
+            <option value="rainbow">Rainbow</option>
+          </select>
+        </label>
+        <button id="drawBtn" class="secondary active" onclick="setEraser(false)">Draw</button>
+        <button id="eraseBtn" class="secondary" onclick="setEraser(true)">Eraser</button>
         <button class="secondary" onclick="clearGrid()">Clear</button>
         <button class="secondary" onclick="fillGrid()">Fill</button>
         <button onclick="sendPixels()">Send Frame to Screen</button>
@@ -248,18 +259,99 @@
       return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
     }
 
+    function setEraser(on) {
+      eraser = on;
+      document.getElementById("drawBtn").classList.toggle("active", !on);
+      document.getElementById("eraseBtn").classList.toggle("active", on);
+    }
+
+    function hslToRgb(h, s, l) {
+      const a = s * Math.min(l, 1 - l);
+      const f = n => {
+        const k = (n + h * 12) % 12;
+        return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+      };
+      return [f(0), f(8), f(4)];
+    }
+
+    let lastStrokePos = null;
+    let rainbowHue = 0;
+
+    function stampBrush(cx, cy, forceErase) {
+      const size = Number(document.getElementById("brushSize").value);
+      const style = document.getElementById("brushStyle").value;
+      const erasing = eraser || forceErase;
+
+      if (size <= 1) {
+        const ix = Math.floor(cx), iy = Math.floor(cy);
+        if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
+        if (erasing) {
+          grid[iy][ix] = [0, 0, 0];
+        } else if (style === "rainbow") {
+          rainbowHue = (rainbowHue + 0.02) % 1;
+          grid[iy][ix] = hslToRgb(rainbowHue, 1.0, 0.5);
+        } else {
+          grid[iy][ix] = hexToRgb(document.getElementById("brushColor").value);
+        }
+        return;
+      }
+
+      const radius = size / 2;
+      const baseRgb = erasing
+        ? [0, 0, 0]
+        : style === "rainbow"
+          ? hslToRgb((rainbowHue = (rainbowHue + 0.015) % 1), 1.0, 0.5)
+          : hexToRgb(document.getElementById("brushColor").value);
+
+      const minX = Math.max(0, Math.floor(cx - radius));
+      const maxX = Math.min(W - 1, Math.ceil(cx + radius));
+      const minY = Math.max(0, Math.floor(cy - radius));
+      const maxY = Math.min(H - 1, Math.ceil(cy + radius));
+
+      for (let py = minY; py <= maxY; py++) {
+        for (let px = minX; px <= maxX; px++) {
+          const dist = Math.hypot((px + 0.5) - cx, (py + 0.5) - cy);
+          if (dist > radius) continue;
+          if (style === "gradient" || erasing) {
+            const strength = style === "gradient"
+              ? Math.max(0.12, 1 - dist / (radius + 0.25))
+              : 1.0;
+            const cur = grid[py][px];
+            grid[py][px] = [
+              Math.round(cur[0] + (baseRgb[0] - cur[0]) * strength),
+              Math.round(cur[1] + (baseRgb[1] - cur[1]) * strength),
+              Math.round(cur[2] + (baseRgb[2] - cur[2]) * strength),
+            ];
+          } else {
+            grid[py][px] = [...baseRgb];
+          }
+        }
+      }
+    }
+
     function paintAt(ev, forceErase = false) {
       const rect = canvas.getBoundingClientRect();
-      const x = Math.floor((ev.clientX - rect.left) / SCALE);
-      const y = Math.floor((ev.clientY - rect.top) / SCALE);
-      if (x < 0 || x >= W || y < 0 || y >= H) return;
-      grid[y][x] = (eraser || forceErase) ? [0, 0, 0] : hexToRgb(document.getElementById("brushColor").value);
+      const fx = (ev.clientX - rect.left) / SCALE;
+      const fy = (ev.clientY - rect.top) / SCALE;
+      if (fx < 0 || fx >= W || fy < 0 || fy >= H) return;
+
+      if (lastStrokePos) {
+        const dx = fx - lastStrokePos.x;
+        const dy = fy - lastStrokePos.y;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 2));
+        for (let i = 1; i <= steps; i++) {
+          stampBrush(lastStrokePos.x + (dx * i) / steps, lastStrokePos.y + (dy * i) / steps, forceErase);
+        }
+      } else {
+        stampBrush(fx, fy, forceErase);
+      }
+      lastStrokePos = { x: fx, y: fy };
       drawCanvas();
     }
 
     canvas.addEventListener("contextmenu", e => e.preventDefault());
-    canvas.addEventListener("mousedown", e => { drawing = true; paintAt(e, e.button === 2); });
-    window.addEventListener("mouseup", () => { drawing = false; });
+    canvas.addEventListener("mousedown", e => { drawing = true; lastStrokePos = null; paintAt(e, e.button === 2); });
+    window.addEventListener("mouseup", () => { drawing = false; lastStrokePos = null; });
     canvas.addEventListener("mousemove", e => { if (drawing) paintAt(e, e.buttons === 2); });
 
     function clearGrid() { grid = makeGrid(W, H); drawCanvas(); }
