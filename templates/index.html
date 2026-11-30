@@ -77,7 +77,8 @@
     }
     .tab-btn {
       background: var(--panel); border: 1px solid var(--border); color: var(--muted);
-      padding: 8px 14px; border-radius: 8px; font-size: 0.86rem; font-weight: 600;
+      padding: 7px 11px; border-radius: 8px; font-size: 0.83rem; font-weight: 600;
+      white-space: nowrap;
     }
     .tab-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
     .tab-pane { display: none; }
@@ -305,12 +306,12 @@
     <!-- Studio Navigation Tabs -->
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('text', this)"><svg class="ic"><use href="#ic-type"/></svg> Text</button>
-      <button class="tab-btn" onclick="switchTab('draw', this)"><svg class="ic"><use href="#ic-brush"/></svg> Draw &amp; Animate</button>
-      <button class="tab-btn" onclick="switchTab('photo', this)"><svg class="ic"><use href="#ic-image"/></svg> Photo &amp; Pan GIF</button>
-      <button class="tab-btn" onclick="switchTab('presets', this)"><svg class="ic"><use href="#ic-sparkles"/></svg> Presets, Clock &amp; Timer</button>
+      <button class="tab-btn" onclick="switchTab('draw', this)"><svg class="ic"><use href="#ic-brush"/></svg> Draw</button>
+      <button class="tab-btn" onclick="switchTab('photo', this)"><svg class="ic"><use href="#ic-image"/></svg> Photo</button>
+      <button class="tab-btn" onclick="switchTab('presets', this)"><svg class="ic"><use href="#ic-sparkles"/></svg> Presets &amp; Clock</button>
       <button class="tab-btn" onclick="switchTab('library', this)"><svg class="ic"><use href="#ic-download"/></svg> My Library (<span id="libraryCount">0</span>)</button>
       <button class="tab-btn" onclick="switchTab('scenes', this)"><svg class="ic"><use href="#ic-layers"/></svg> Scenes (<span id="sceneCount">0</span>)</button>
-      <button class="tab-btn" onclick="switchTab('widgets', this)"><svg class="ic"><use href="#ic-cpu"/></svg> Live Widgets &amp; Audio</button>
+      <button class="tab-btn" onclick="switchTab('widgets', this)"><svg class="ic"><use href="#ic-cpu"/></svg> Widgets &amp; Audio</button>
     </div>
 
     <!-- TAB 1: TEXT -->
