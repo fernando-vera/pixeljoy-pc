@@ -365,33 +365,57 @@ class ConfettiPreset(PresetEffect):
 class PacChompPreset(PresetEffect):
     id = "pacman"
     name = "Pac-Chomp"
-    description = "Yellow chomper & ghost racing across the strip"
+    description = "Pac-Man eats dots across the strip, exits, then dots fade back in"
 
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
-        num_frames = 32
-        frames: list[Image.Image] = []
         mid_y = height // 2
         r = max(3, min(5, height // 3))
-        for t in range(num_frames):
+        ghost_gap = 15
+        start_x = -r - 2
+        end_x = width + ghost_gap + r + 2
+        chase_frames = 36
+        blank_frames = 4
+        fade_frames = 8
+        total_frames = chase_frames + blank_frames + fade_frames
+        dot_xs = list(range(4, width - 2, 6))
+
+        frames: list[Image.Image] = []
+        for t in range(total_frames):
             img = Image.new("RGB", (width, height), (0, 0, 0))
             draw = ImageDraw.Draw(img)
-            px_x = int(round((t / num_frames) * width)) % width
-            gx = (px_x - 16) % width
-            # Dots
-            for dx in range(4, width, 6):
-                draw.rectangle([dx, mid_y, dx + 1, mid_y + 1], fill=(255, 210, 150))
-            # Pac-Man (with wrap-around copies so seam is seamless)
-            mouth_open = (t % 4) in (0, 1)
-            for ox in (px_x, px_x - width, px_x + width):
-                if -r <= ox <= width + r:
-                    draw.ellipse([ox - r, mid_y - r, ox + r, mid_y + r], fill=(255, 225, 0))
+
+            if t < chase_frames:
+                frac = t / (chase_frames - 1)
+                px_x = int(round(start_x + frac * (end_x - start_x)))
+                gx = px_x - ghost_gap
+
+                # Dots disappear once Pac-Man's mouth reaches them
+                for dx in dot_xs:
+                    if dx > px_x + 1:
+                        draw.rectangle([dx, mid_y, dx + 1, mid_y + 1], fill=(255, 210, 150))
+
+                # Pac-Man (only when overlapping screen)
+                mouth_open = (t % 4) in (0, 1)
+                if -r <= px_x <= width + r:
+                    draw.ellipse([px_x - r, mid_y - r, px_x + r, mid_y + r], fill=(255, 225, 0))
                     if mouth_open:
-                        draw.polygon([(ox, mid_y), (ox + r + 1, mid_y - r + 1), (ox + r + 1, mid_y + r - 1)], fill=(0, 0, 0))
-            # Cyan Ghost
-            for ox in (gx, gx - width, gx + width):
-                if -r <= ox <= width + r:
-                    draw.rounded_rectangle([ox - r + 1, mid_y - r, ox + r - 1, mid_y + r], radius=2, fill=(0, 220, 255))
-                    draw.point([(ox - 1, mid_y - 1), (ox + 1, mid_y - 1)], fill=(255, 255, 255))
+                        draw.polygon(
+                            [(px_x, mid_y), (px_x + r + 1, mid_y - r + 1), (px_x + r + 1, mid_y + r - 1)],
+                            fill=(0, 0, 0),
+                        )
+
+                # Trailing cyan ghost
+                if -r <= gx <= width + r:
+                    draw.rounded_rectangle([gx - r + 1, mid_y - r, gx + r - 1, mid_y + r], radius=2, fill=(0, 220, 255))
+                    draw.point([(gx - 1, mid_y - 1), (gx + 1, mid_y - 1)], fill=(255, 255, 255))
+            elif t >= chase_frames + blank_frames:
+                # Characters are off-screen; smoothly fade dots back in for a seamless loop
+                fade_step = t - (chase_frames + blank_frames) + 1
+                alpha = fade_step / fade_frames
+                dot_col = (int(255 * alpha), int(210 * alpha), int(150 * alpha))
+                for dx in dot_xs:
+                    draw.rectangle([dx, mid_y, dx + 1, mid_y + 1], fill=dot_col)
+
             frames.append(img)
         delay_ms, _ = speed_to_timing(speed)
         return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
