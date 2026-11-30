@@ -150,6 +150,35 @@
     .toast.ok { border-color: var(--ok); color: #86efac; }
     .toast.err { border-color: var(--err); color: #fca5a5; }
 
+    /* Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 to match portrait iPhone) */
+    #phoneDrawOverlay {
+      display: none; position: fixed; inset: 0; z-index: 950;
+      background: #080a0f; flex-direction: column;
+      padding: env(safe-area-inset-top) 8px env(safe-area-inset-bottom) 8px;
+    }
+    #phoneDrawOverlay.open { display: flex; }
+    .pd-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 6px 4px; flex-wrap: wrap; border-bottom: 1px solid var(--border);
+    }
+    .pd-stage {
+      flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start;
+      padding: 8px 0; -webkit-overflow-scrolling: touch;
+    }
+    canvas#phoneCanvas {
+      display: block; image-rendering: pixelated; border: 1px solid #2b354a;
+      background: #000; touch-action: none;
+    }
+    .pd-dock {
+      border-top: 1px solid var(--border); padding: 8px 4px; display: grid; gap: 8px;
+      background: var(--panel);
+    }
+    .pd-swatches {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .pd-swatches .swatch { flex: 0 0 auto; width: 30px; height: 30px; border-radius: 7px; }
+
     /* iPhone & Mobile Responsive View */
     @media (max-width: 680px) {
       body { padding: 10px 10px calc(16px + env(safe-area-inset-bottom)); }
@@ -312,7 +341,10 @@
     <!-- TAB 2: DRAW & ANIMATE (SPRITE STUDIO) -->
     <div id="tab-draw" class="tab-pane">
       <div class="card">
-        <h2><span>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</span></h2>
+        <h2>
+          <span>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</span>
+          <button class="secondary" onclick="openPhoneDrawMode()"><svg class="ic"><use href="#ic-brush"/></svg> Phone Draw Mode</button>
+        </h2>
         <!-- Drawing tools -->
         <div class="row" style="margin-bottom: 10px;">
           <label>Color <input id="brushColor" type="color" value="#ff3b30"></label>
@@ -618,6 +650,45 @@
     <div class="card">
       <h2>Log</h2>
       <div id="log">Ready. Power the P0AE_64*16 screen and click "Scan BLE".</div>
+    </div>
+  </div>
+
+  <!-- Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 for Portrait iPhone) -->
+  <div id="phoneDrawOverlay">
+    <div class="pd-bar">
+      <button class="secondary" onclick="closePhoneDrawMode()">Done</button>
+      <div class="row" style="gap:5px;">
+        <button class="secondary icon-only" onclick="undoCanvas(); drawPhoneCanvas();" title="Undo"><svg class="ic"><use href="#ic-undo"/></svg></button>
+        <button class="secondary icon-only" onclick="redoCanvas(); drawPhoneCanvas();" title="Redo"><svg class="ic"><use href="#ic-redo"/></svg></button>
+        <span id="pdFrameLbl" style="font-size:0.82rem;color:var(--accent);font-weight:700;">#1/1</span>
+        <button class="secondary icon-only" onclick="duplicateCurrentFrame(); drawPhoneCanvas();" title="Duplicate Frame"><svg class="ic"><use href="#ic-copy"/></svg></button>
+        <button class="secondary icon-only" onclick="addBlankFrame(); drawPhoneCanvas();" title="New Blank Frame"><svg class="ic"><use href="#ic-plus"/></svg></button>
+      </div>
+      <button class="success" onclick="sendPhoneDrawing()"><svg class="ic"><use href="#ic-send"/></svg> Send</button>
+    </div>
+
+    <div class="pd-stage">
+      <canvas id="phoneCanvas"></canvas>
+    </div>
+
+    <div class="pd-dock">
+      <div class="row" style="justify-content:space-between;">
+        <div class="row" style="gap:5px;">
+          <button id="pd-tool-draw" class="secondary active" onclick="setPhoneTool('draw')"><svg class="ic"><use href="#ic-pencil"/></svg></button>
+          <button id="pd-tool-erase" class="secondary" onclick="setPhoneTool('erase')"><svg class="ic"><use href="#ic-eraser"/></svg></button>
+          <button id="pd-tool-fill" class="secondary" onclick="setPhoneTool('fill')"><svg class="ic"><use href="#ic-bucket"/></svg></button>
+          <button class="secondary" onclick="clearGrid(); drawPhoneCanvas();"><svg class="ic"><use href="#ic-trash"/></svg></button>
+        </div>
+        <div class="row" style="gap:6px;">
+          <label style="font-size:0.78rem;">Size <span id="pdSizeVal">1</span>
+            <input id="pdSize" type="range" min="1" max="5" value="1" style="width:68px;"
+                   oninput="document.getElementById('pdSizeVal').textContent=this.value; document.getElementById('brushSize').value=this.value; document.getElementById('brushSizeVal').textContent=this.value;">
+          </label>
+          <button class="secondary icon-only" onclick="selectFrame(currentFrameIdx-1); drawPhoneCanvas();" title="Prev Frame">←</button>
+          <button class="secondary icon-only" onclick="selectFrame(currentFrameIdx+1); drawPhoneCanvas();" title="Next Frame">→</button>
+        </div>
+      </div>
+      <div id="pdSwatches" class="pd-swatches"></div>
     </div>
   </div>
 
@@ -2028,6 +2099,132 @@
         playSimFrames(d.frames, d.delay_ms, d.label);
         showToast(`Flashing alert for ${d.duration}s`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    // --- Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 for Portrait iPhone) ---
+    const phoneCanvas = document.getElementById("phoneCanvas");
+    const phoneCtx = phoneCanvas.getContext("2d");
+    let phoneDrawing = false;
+    let phoneLastPos = null;
+
+    (function initPhoneSwatches() {
+      const bar = document.getElementById("pdSwatches");
+      SWATCHES.forEach(({ hex, name }) => {
+        const b = document.createElement("button");
+        b.className = "swatch";
+        b.style.background = hex;
+        b.title = name;
+        b.onclick = () => {
+          document.getElementById("brushColor").value = hex;
+          if (drawTool === "erase") setPhoneTool("draw");
+        };
+        bar.appendChild(b);
+      });
+    })();
+
+    function setPhoneTool(t) {
+      setDrawTool(t);
+      ["draw", "erase", "fill"].forEach(id => {
+        const el = document.getElementById(`pd-tool-${id}`);
+        if (el) el.classList.toggle("active", id === t);
+      });
+    }
+
+    function openPhoneDrawMode() {
+      document.getElementById("phoneDrawOverlay").classList.add("open");
+      document.body.style.overflow = "hidden";
+      document.getElementById("pdSize").value = document.getElementById("brushSize").value;
+      document.getElementById("pdSizeVal").textContent = document.getElementById("brushSize").value;
+      setPhoneTool(drawTool === "pick" ? "draw" : drawTool);
+      drawPhoneCanvas();
+    }
+
+    function closePhoneDrawMode() {
+      document.getElementById("phoneDrawOverlay").classList.remove("open");
+      document.body.style.overflow = "";
+      drawCanvas();
+      renderTimeline();
+      renderSimFrame(currentGrid(), `Frame ${currentFrameIdx + 1}`);
+    }
+
+    function drawPhoneCanvas() {
+      // Render W x H rotated 90° clockwise into (H cols x W rows) so the 64-long strip runs vertically!
+      const cols = H, rows = W;
+      const cell = Math.max(14, Math.min(22, Math.floor((window.innerWidth - 28) / cols)));
+      phoneCanvas.width = cols * cell;
+      phoneCanvas.height = rows * cell;
+      document.getElementById("pdFrameLbl").textContent = `#${currentFrameIdx + 1}/${animFrames.length}`;
+      const g = currentGrid();
+      const prev = (document.getElementById("onionSkin").checked && currentFrameIdx > 0) ? animFrames[currentFrameIdx - 1] : null;
+      phoneCtx.fillStyle = "#000";
+      phoneCtx.fillRect(0, 0, phoneCanvas.width, phoneCanvas.height);
+
+      for (let py = 0; py < rows; py++) {
+        for (let px = 0; px < cols; px++) {
+          const gx = py;
+          const gy = (H - 1) - px;
+          const [r, gg, b] = g[gy][gx];
+          if (r || gg || b) {
+            phoneCtx.fillStyle = `rgb(${r},${gg},${b})`;
+          } else if (prev && (prev[gy][gx][0] || prev[gy][gx][1] || prev[gy][gx][2])) {
+            const [pr, pg, pb] = prev[gy][gx];
+            phoneCtx.fillStyle = `rgba(${pr},${pg},${pb},0.25)`;
+          } else {
+            phoneCtx.fillStyle = "#141821";
+          }
+          phoneCtx.fillRect(px * cell + 1, py * cell + 1, cell - 2, cell - 2);
+        }
+      }
+    }
+
+    function paintPhoneAt(ev, isStart = false) {
+      const rect = phoneCanvas.getBoundingClientRect();
+      const cols = H, rows = W;
+      const fpx = ((ev.clientX - rect.left) / rect.width) * cols;
+      const fpy = ((ev.clientY - rect.top) / rect.height) * rows;
+      // Map vertical canvas (fpx, fpy) -> horizontal grid (gx, gy)
+      const fx = fpy;
+      const fy = H - fpx;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      if (ix < 0 || ix >= W || iy < 0 || iy >= H) return;
+
+      if (isStart) {
+        pushUndo();
+        if (drawTool === "fill") {
+          floodFill(ix, iy, [...currentGrid()[iy][ix]], hexToRgb(document.getElementById("brushColor").value));
+          drawPhoneCanvas();
+          return;
+        }
+      }
+      if (phoneLastPos) {
+        const dx = fx - phoneLastPos.x, dy = fy - phoneLastPos.y;
+        const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 2));
+        for (let i = 1; i <= steps; i++) {
+          stampBrush(phoneLastPos.x + (dx * i) / steps, phoneLastPos.y + (dy * i) / steps, false);
+        }
+      } else {
+        stampBrush(fx, fy, false);
+      }
+      phoneLastPos = { x: fx, y: fy };
+      drawPhoneCanvas();
+    }
+
+    phoneCanvas.addEventListener("mousedown", e => { phoneDrawing = true; phoneLastPos = null; paintPhoneAt(e, true); });
+    window.addEventListener("mouseup", () => { phoneDrawing = false; phoneLastPos = null; });
+    phoneCanvas.addEventListener("mousemove", e => { if (phoneDrawing && drawTool !== "fill") paintPhoneAt(e, false); });
+    phoneCanvas.addEventListener("touchstart", e => {
+      if (!e.touches.length) return;
+      e.preventDefault(); phoneDrawing = true; phoneLastPos = null; paintPhoneAt(e.touches[0], true);
+    }, { passive: false });
+    phoneCanvas.addEventListener("touchmove", e => {
+      if (!phoneDrawing || !e.touches.length || drawTool === "fill") return;
+      e.preventDefault(); paintPhoneAt(e.touches[0], false);
+    }, { passive: false });
+    phoneCanvas.addEventListener("touchend", () => { phoneDrawing = false; phoneLastPos = null; });
+
+    async function sendPhoneDrawing() {
+      if (animFrames.length > 1) await sendAnimation();
+      else await sendPixels();
     }
 
     resizeCanvas(W, H);
