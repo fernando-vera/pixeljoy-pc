@@ -27,12 +27,15 @@ class PresetEffect(ABC):
 class MatrixRainPreset(PresetEffect):
     id = "matrix"
     name = "Matrix Rain"
-    description = "Falling green digital rain trails"
+    description = "Seamless looping green digital rain trails"
 
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
         rng = random.Random(7)
-        num_frames = max(16, height)
-        drops = [(rng.randrange(num_frames), rng.randint(3, 6)) for _ in range(width)]
+        num_frames = 32
+        drops = [
+            (rng.randrange(num_frames), rng.randint(4, 7), rng.choice((1, 1, 2)))
+            for _ in range(width)
+        ]
         frames: list[Image.Image] = []
         for t in range(num_frames):
             img = Image.new("RGB", (width, height), (0, 0, 0))
@@ -40,8 +43,9 @@ class MatrixRainPreset(PresetEffect):
             for x in range(width):
                 if x % 2 == 1 and width >= 32:
                     continue
-                phase, tail = drops[x]
-                head_y = (phase + t) % (height + tail)
+                phase, tail, loops = drops[x]
+                span = height + tail
+                head_y = int(round(((phase + t * loops) / num_frames) * span)) % span
                 for k in range(tail):
                     y = head_y - k
                     if 0 <= y < height:
@@ -80,18 +84,20 @@ class RainbowWavePreset(PresetEffect):
 class FirePreset(PresetEffect):
     id = "fire"
     name = "Fire & Embers"
-    description = "Flickering warm flames rising upward"
+    description = "Seamless flickering warm flames rising upward"
 
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
         rng = random.Random(19)
-        num_frames = 14
+        num_frames = 24
+        col_phase = [rng.uniform(0, 2 * math.pi) for _ in range(width)]
         frames: list[Image.Image] = []
         for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
             img = Image.new("RGB", (width, height), (0, 0, 0))
             px = img.load()
             for x in range(width):
-                wave = 0.5 + 0.5 * math.sin((x * 0.4) + (t * 0.9))
-                flame_h = max(2, int(height * (0.35 + 0.55 * wave * rng.uniform(0.65, 1.0))))
+                wave = 0.5 + 0.35 * math.sin(x * 0.4 + theta) + 0.15 * math.sin(col_phase[x] + 2 * theta)
+                flame_h = max(2, int(height * (0.35 + 0.6 * wave)))
                 for y in range(height):
                     dist_from_bottom = height - 1 - y
                     if dist_from_bottom < flame_h:
