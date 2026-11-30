@@ -108,23 +108,32 @@ class FirePreset(PresetEffect):
 class StarfieldPreset(PresetEffect):
     id = "starfield"
     name = "Starfield"
-    description = "Twinkling stars drifting across space"
+    description = "Seamless looping parallax stars drifting across space"
 
     def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
         rng = random.Random(101)
-        num_frames = 16
+        num_frames = 32
+        # (start_x, y, loops_per_cycle, phase, twinkle_cycles) — integer loops guarantee a seamless loop
         stars = [
-            (rng.randrange(width), rng.randrange(height), rng.randint(1, 3), rng.randrange(num_frames))
-            for _ in range(max(18, (width * height) // 35))
+            (
+                rng.randrange(width),
+                rng.randrange(height),
+                rng.choice((1, 1, 2, 3)),
+                rng.randrange(num_frames),
+                rng.choice((1, 2)),
+            )
+            for _ in range(max(20, (width * height) // 32))
         ]
         frames: list[Image.Image] = []
         for t in range(num_frames):
+            frac = t / num_frames
             img = Image.new("RGB", (width, height), (0, 0, 8))
             px = img.load()
-            for sx, sy, spd, phase in stars:
-                x = (sx - t * spd) % width
-                twinkle = 0.4 + 0.6 * abs(math.sin((t + phase) * 0.6))
-                val = int(255 * twinkle)
+            for sx, sy, loops, phase, tw_cycles in stars:
+                x = int(round(sx - frac * width * loops)) % width
+                twinkle = 0.45 + 0.55 * abs(math.sin(math.pi * ((t + phase) / num_frames) * tw_cycles))
+                depth_scale = 0.55 if loops == 1 else 0.8 if loops == 2 else 1.0
+                val = int(255 * twinkle * depth_scale)
                 px[x, sy] = (val, val, min(255, val + 30))
             frames.append(img)
         delay_ms, _ = speed_to_timing(speed)
