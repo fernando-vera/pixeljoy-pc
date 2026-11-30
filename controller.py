@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from pixeljoy import protocol as P
 from pixeljoy.client import Found, PixelJoy, scan as ble_scan
+from pixeljoy.render import render_glyphs
 
 VALID_ORIENTATIONS = (0, 90, 180, 270)
 
@@ -283,19 +284,31 @@ class BleController:
             await pj.show_png(png)
             return
 
-        direction = "right" if font_mode == 2 else "left"
-        gif_bytes, gif_speed = render_scrolling_text_gif(
-            text=text,
-            logical_w=lw,
-            logical_h=lh,
+        if font_mode in (1, 2):
+            direction = "right" if font_mode == 2 else "left"
+            gif_bytes, gif_speed = render_scrolling_text_gif(
+                text=text,
+                logical_w=lw,
+                logical_h=lh,
+                color=color,
+                bg_color=bg,
+                font_size=font_size,
+                direction=direction,
+                speed=speed,
+                orientation=self.orientation,
+            )
+            await pj.show_gif(gif_bytes, speed=gif_speed)
+            return
+
+        # Firmware text effects (e.g., 3=Scroll Up, 4=Scroll Down, 5=Snow / Flicker)
+        glyphs = render_glyphs(text or " ", height=pj.model.height)
+        style = P.TextStyle(
             color=color,
-            bg_color=bg,
-            font_size=font_size,
-            direction=direction,
+            bg_color=bg_color,
+            font_mode=font_mode,
             speed=speed,
-            orientation=self.orientation,
         )
-        await pj.show_gif(gif_bytes, speed=gif_speed)
+        await pj.show_text(glyphs, style)
 
     async def _show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         await self._require_panel().show_clock(style=style, h24=h24, date=date, color=color)
