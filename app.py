@@ -26,6 +26,7 @@ pomodoro_runner = PomodoroRunner(ble)
 notifier = NotificationManager(ble)
 
 _PRESET_THUMB_CACHE: dict[str, bytes] = {}
+_AUDIO_STREAM_ACTIVE: bool = False
 SAVED_SPRITES_DIR = Path(__file__).resolve().parent / "saved_sprites"
 SAVED_SPRITES_DIR.mkdir(exist_ok=True)
 
@@ -46,6 +47,8 @@ def _safe_sprite_name(name: str) -> str:
 
 
 def _stop_background_shows() -> None:
+    global _AUDIO_STREAM_ACTIVE
+    _AUDIO_STREAM_ACTIVE = False
     if timer_runner.running:
         timer_runner.pause()
     if scene_player.playing:
@@ -548,10 +551,28 @@ def api_scoreboard():
         return api_error(exc)
 
 
+@app.post("/api/audio/start")
+def api_audio_start():
+    global _AUDIO_STREAM_ACTIVE
+    _stop_background_shows()
+    _AUDIO_STREAM_ACTIVE = True
+    return jsonify({"ok": True, "active": True})
+
+
+@app.post("/api/audio/stop")
+def api_audio_stop():
+    global _AUDIO_STREAM_ACTIVE
+    _AUDIO_STREAM_ACTIVE = False
+    return jsonify({"ok": True, "active": False})
+
+
 @app.post("/api/audio-frame")
 def api_audio_frame():
     body = request.get_json(silent=True) or {}
     bars = body.get("bars") or []
+    # If another tab/device sent a new display, stop letting stale audio frames overwrite it
+    if not _AUDIO_STREAM_ACTIVE and not body.get("preview_only"):
+        return jsonify({"ok": True, "superseded": True})
     try:
         fs = ble.show_spectrum(bars)
         return jsonify({"ok": True, **fs.to_preview_payload()})

@@ -1933,6 +1933,7 @@
         const bins = new Uint8Array(analyser.frequencyBinCount);
         document.getElementById("audioStartBtn").disabled = true;
         document.getElementById("audioStopBtn").disabled = false;
+        await postJson("/api/audio/start");
         showToast("Live Mic Visualizer started (Log EQ)");
         let lastPanelSend = 0;
         const barCount = 16;
@@ -1980,7 +1981,10 @@
           if (document.getElementById("audioSendPanel").checked && !audioBusy && now - lastPanelSend > 280) {
             lastPanelSend = now;
             audioBusy = true;
-            try { await postJson("/api/audio-frame", { bars }); } catch (_) {}
+            try {
+              const r = await postJson("/api/audio-frame", { bars });
+              if (r.superseded) { stopAudioViz(); showToast("Audio paused (new display sent)", "ok"); }
+            } catch (_) {}
             audioBusy = false;
           }
         }, 70);
@@ -1990,6 +1994,7 @@
       if (audioTimer) { clearInterval(audioTimer); audioTimer = null; }
       if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
       if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      fetch("/api/audio/stop", { method: "POST" }).catch(() => {});
       document.getElementById("audioStartBtn").disabled = false;
       document.getElementById("audioStopBtn").disabled = true;
       logMsg("Audio Visualizer stopped.");
