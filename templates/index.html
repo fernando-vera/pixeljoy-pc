@@ -160,13 +160,13 @@
     }
     #phoneDrawOverlay.open { display: flex; }
     .pd-stage {
-      flex: 1; min-height: 0; overflow: auto;
+      flex: 1; min-height: 0; overflow: hidden;
       display: flex; justify-content: center; align-items: center;
-      padding: 6px; -webkit-overflow-scrolling: touch;
+      padding: 6px; touch-action: none; position: relative;
     }
     canvas#phoneCanvas {
       display: block; image-rendering: pixelated; border: 1px solid #263042;
-      background: #000; touch-action: none;
+      background: #000; touch-action: none; transform-origin: center center;
     }
     .pd-popover {
       display: none; position: fixed; left: 10px; right: 10px; bottom: calc(56px + env(safe-area-inset-bottom));
@@ -704,6 +704,7 @@
       <button class="secondary" onclick="undoCanvas(); drawPhoneCanvas();" title="Undo"><svg class="ic"><use href="#ic-undo"/></svg></button>
       <button class="secondary" onclick="redoCanvas(); drawPhoneCanvas();" title="Redo"><svg class="ic"><use href="#ic-redo"/></svg></button>
       <button class="secondary" onclick="togglePhonePopover('pdFramePop')" title="Frames"><span id="pdFrameLbl">#1/1</span></button>
+      <button id="pdZoomResetBtn" class="secondary" onclick="resetPhoneZoom()" title="Reset Zoom">1×</button>
       <button class="success" onclick="sendPhoneDrawing()" title="Send to Panel"><svg class="ic"><use href="#ic-send"/></svg></button>
     </div>
   </div>
@@ -2122,11 +2123,26 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    // --- Dedicated Full-Screen Phone Draw Mode (Vertical 16x64 for Portrait iPhone) ---
+    // --- Dedicated Full-Screen Phone Draw Mode (Max Canvas + 2-Finger Pinch Zoom/Pan) ---
     const phoneCanvas = document.getElementById("phoneCanvas");
     const phoneCtx = phoneCanvas.getContext("2d");
+    const pdStage = document.querySelector(".pd-stage");
     let phoneDrawing = false;
     let phoneLastPos = null;
+    let pdZoom = 1.0, pdTx = 0, pdTy = 0;
+    let pdPinchStartDist = 0, pdPinchStartZoom = 1.0;
+    let pdPinchStartMid = null, pdPinchStartTx = 0, pdPinchStartTy = 0;
+
+    function applyPhoneTransform() {
+      phoneCanvas.style.transform = `translate(${pdTx}px, ${pdTy}px) scale(${pdZoom})`;
+      const btn = document.getElementById("pdZoomResetBtn");
+      if (btn) btn.textContent = `${pdZoom.toFixed(1).replace(/\.0$/, "")}×`;
+    }
+
+    function resetPhoneZoom() {
+      pdZoom = 1.0; pdTx = 0; pdTy = 0;
+      applyPhoneTransform();
+    }
 
     function closePhonePopovers() {
       document.getElementById("pdColorPop").classList.remove("open");
@@ -2173,6 +2189,7 @@
 
     function openPhoneDrawMode() {
       closePhonePopovers();
+      resetPhoneZoom();
       document.getElementById("phoneDrawOverlay").classList.add("open");
       document.body.style.overflow = "hidden";
       document.getElementById("pdSize").value = document.getElementById("brushSize").value;
@@ -2267,21 +2284,52 @@
 
     function _onPhoneViewportChange() {
       if (document.getElementById("phoneDrawOverlay").classList.contains("open")) {
+        resetPhoneZoom();
         setTimeout(drawPhoneCanvas, 80);
       }
     }
     window.addEventListener("resize", _onPhoneViewportChange);
     window.addEventListener("orientationchange", _onPhoneViewportChange);
 
+    function _touchDist(t1, t2) { return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY); }
+    function _touchMid(t1, t2) { return { x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 }; }
+
+    pdStage.addEventListener("touchstart", e => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        phoneDrawing = false; phoneLastPos = null;
+        pdPinchStartDist = _touchDist(e.touches[0], e.touches[1]);
+        pdPinchStartZoom = pdZoom;
+        pdPinchStartMid = _touchMid(e.touches[0], e.touches[1]);
+        pdPinchStartTx = pdTx; pdPinchStartTy = pdTy;
+      }
+    }, { passive: false });
+
+    pdStage.addEventListener("touchmove", e => {
+      if (e.touches.length === 2 && pdPinchStartDist > 0) {
+        e.preventDefault();
+        const dist = _touchDist(e.touches[0], e.touches[1]);
+        const mid = _touchMid(e.touches[0], e.touches[1]);
+        pdZoom = Math.max(0.75, Math.min(4.5, pdPinchStartZoom * (dist / pdPinchStartDist)));
+        pdTx = pdPinchStartTx + (mid.x - pdPinchStartMid.x);
+        pdTy = pdPinchStartTy + (mid.y - pdPinchStartMid.y);
+        applyPhoneTransform();
+      }
+    }, { passive: false });
+
+    pdStage.addEventListener("touchend", e => {
+      if (e.touches.length < 2) pdPinchStartDist = 0;
+    });
+
     phoneCanvas.addEventListener("mousedown", e => { phoneDrawing = true; phoneLastPos = null; paintPhoneAt(e, true); });
     window.addEventListener("mouseup", () => { phoneDrawing = false; phoneLastPos = null; });
     phoneCanvas.addEventListener("mousemove", e => { if (phoneDrawing && drawTool !== "fill") paintPhoneAt(e, false); });
     phoneCanvas.addEventListener("touchstart", e => {
-      if (!e.touches.length) return;
+      if (e.touches.length !== 1) { phoneDrawing = false; return; }
       e.preventDefault(); phoneDrawing = true; phoneLastPos = null; paintPhoneAt(e.touches[0], true);
     }, { passive: false });
     phoneCanvas.addEventListener("touchmove", e => {
-      if (!phoneDrawing || !e.touches.length || drawTool === "fill") return;
+      if (e.touches.length !== 1 || !phoneDrawing || drawTool === "fill") return;
       e.preventDefault(); paintPhoneAt(e.touches[0], false);
     }, { passive: false });
     phoneCanvas.addEventListener("touchend", () => { phoneDrawing = false; phoneLastPos = null; });
