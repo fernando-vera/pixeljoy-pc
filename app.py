@@ -17,6 +17,7 @@ from runners import ScenePlayer, TimerRunner
 from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, fetch_weather_text
 
 app = Flask(__name__)
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 ble = BleController()
 timer_runner = TimerRunner(ble)
 scene_player = ScenePlayer(ble)
