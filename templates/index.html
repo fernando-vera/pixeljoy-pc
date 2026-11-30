@@ -108,6 +108,13 @@
       <div id="devices" class="device-list"></div>
     </div>
 
+    <div class="card">
+      <h2>Live LED Simulator (<span id="simDims">64×16</span>) <span id="simLabel" style="color:var(--muted); font-weight:400; font-size:0.85rem;">— Ready</span></h2>
+      <div class="matrix-wrap" style="display:flex; justify-content:center;">
+        <canvas id="simCanvas" style="display:block; image-rendering:pixelated;"></canvas>
+      </div>
+    </div>
+
     <div class="grid2">
       <div class="card">
         <h2>2. Power, Brightness &amp; Orientation</h2>
@@ -133,10 +140,11 @@
       <div class="card">
         <h2>3. Clock Mode</h2>
         <div class="row">
-          <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:65px;"></label>
-          <label><input id="clock24" type="checkbox" checked> 24h</label>
-          <label><input id="clockDate" type="checkbox"> Date</label>
-          <label>Color <input id="clockColor" type="color" value="#38bdf8"></label>
+          <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:65px;" oninput="previewClock()"></label>
+          <label><input id="clock24" type="checkbox" checked onchange="previewClock()"> 24h</label>
+          <label><input id="clockDate" type="checkbox" onchange="previewClock()"> Date</label>
+          <label>Color <input id="clockColor" type="color" value="#38bdf8" oninput="previewClock()"></label>
+          <button onclick="previewClock()">Preview</button>
           <button onclick="sendClock()">Show Clock</button>
         </div>
       </div>
@@ -145,13 +153,13 @@
     <div class="card">
       <h2>4. Send Text</h2>
       <div class="row">
-        <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." />
-        <label>Color <input id="textColor" type="color" value="#00ff88"></label>
-        <label><input id="useBg" type="checkbox"> BG <input id="bgColor" type="color" value="#000000"></label>
-        <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:60px;"></label>
-        <label><input id="textAutoFit" type="checkbox" checked> Auto-fit</label>
+        <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." oninput="scheduleTextPreview()" />
+        <label>Color <input id="textColor" type="color" value="#00ff88" oninput="scheduleTextPreview()"></label>
+        <label><input id="useBg" type="checkbox" onchange="scheduleTextPreview()"> BG <input id="bgColor" type="color" value="#000000" oninput="scheduleTextPreview()"></label>
+        <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:60px;" oninput="scheduleTextPreview()"></label>
+        <label><input id="textAutoFit" type="checkbox" checked onchange="scheduleTextPreview()"> Auto-fit</label>
         <label>Mode
-          <select id="textMode">
+          <select id="textMode" onchange="scheduleTextPreview()">
             <option value="0">Static</option>
             <option value="1" selected>Scroll Left</option>
             <option value="2">Scroll Right</option>
@@ -160,7 +168,8 @@
             <option value="5">Snow / Flicker</option>
           </select>
         </label>
-        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:68px;"></label>
+        <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:68px;" oninput="scheduleTextPreview()"></label>
+        <button class="secondary" onclick="scheduleTextPreview(0)">Preview</button>
         <button onclick="sendText()">Send Text</button>
       </div>
     </div>
@@ -364,6 +373,8 @@
       }
       lastStrokePos = { x: fx, y: fy };
       drawCanvas();
+      stopSimAnim();
+      renderSimFrame(grid, "Pixel Canvas");
     }
 
     canvas.addEventListener("contextmenu", e => e.preventDefault());
@@ -371,11 +382,13 @@
     window.addEventListener("mouseup", () => { drawing = false; lastStrokePos = null; });
     canvas.addEventListener("mousemove", e => { if (drawing) paintAt(e, e.buttons === 2); });
 
-    function clearGrid() { grid = makeGrid(W, H); drawCanvas(); }
+    function clearGrid() { grid = makeGrid(W, H); drawCanvas(); stopSimAnim(); renderSimFrame(grid, "Pixel Canvas"); }
     function fillGrid() {
       const rgb = hexToRgb(document.getElementById("brushColor").value);
       grid = Array.from({ length: H }, () => Array.from({ length: W }, () => [...rgb]));
       drawCanvas();
+      stopSimAnim();
+      renderSimFrame(grid, "Pixel Canvas");
     }
 
     // --- Interactive Image Crop & Pan ---
@@ -594,6 +607,10 @@
         }
         gridOut.push(row);
       }
+      if (typeof renderSimFrame === "function") {
+        stopSimAnim();
+        renderSimFrame(gridOut, panPreviewTimer ? "Image Pan Preview" : "Image Crop");
+      }
       return gridOut;
     }
 
@@ -810,8 +827,104 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
+    // --- Global Live LED Simulator ---
+    const simCanvas = document.getElementById("simCanvas");
+    const simCtx = simCanvas.getContext("2d");
+    let simTimer = null;
+    let textPreviewTimer = null;
+
+    function stopSimAnim() {
+      if (simTimer) { clearInterval(simTimer); simTimer = null; }
+    }
+
+    function renderSimFrame(frameGrid, label = "") {
+      const fh = frameGrid.length || H;
+      const fw = (frameGrid[0] && frameGrid[0].length) || W;
+      const s = fw > fh ? 8 : 5;
+      simCanvas.width = fw * s;
+      simCanvas.height = fh * s;
+      document.getElementById("simDims").textContent = `${fw}×${fh}`;
+      if (label) document.getElementById("simLabel").textContent = `— ${label}`;
+      simCtx.fillStyle = "#000";
+      simCtx.fillRect(0, 0, simCanvas.width, simCanvas.height);
+      for (let y = 0; y < fh; y++) {
+        for (let x = 0; x < fw; x++) {
+          const [r, g, b] = frameGrid[y][x];
+          simCtx.fillStyle = (r || g || b) ? `rgb(${r},${g},${b})` : "#12151e";
+          simCtx.fillRect(x * s, y * s, s - 1, s - 1);
+        }
+      }
+    }
+
+    function playSimFrames(frames, delayMs, label) {
+      stopSimAnim();
+      if (!frames || !frames.length) return;
+      let idx = 0;
+      renderSimFrame(frames[0], label);
+      if (frames.length > 1 && delayMs > 0) {
+        simTimer = setInterval(() => {
+          idx = (idx + 1) % frames.length;
+          renderSimFrame(frames[idx], label);
+        }, delayMs);
+      }
+    }
+
+    function scheduleTextPreview(delay = 180) {
+      clearTimeout(textPreviewTimer);
+      textPreviewTimer = setTimeout(async () => {
+        try {
+          const mode = Number(document.getElementById("textMode").value);
+          const data = await postJson("/api/preview/text", {
+            text: document.getElementById("textInput").value,
+            color: document.getElementById("textColor").value,
+            use_bg: document.getElementById("useBg").checked,
+            bg_color: document.getElementById("bgColor").value,
+            font_size: Number(document.getElementById("textSize").value),
+            auto_fit: document.getElementById("textAutoFit").checked,
+            font_mode: mode,
+            speed: Number(document.getElementById("textSpeed").value),
+          });
+          const label = mode === 0 ? "Text (Static)" : mode === 1 ? "Text (Scroll Left)" : mode === 2 ? "Text (Scroll Right)" : "Text (Firmware Effect)";
+          playSimFrames(data.frames, data.delay_ms, label);
+        } catch (_) {}
+      }, delay);
+    }
+
+    function previewClock() {
+      stopSimAnim();
+      const now = new Date();
+      const h24 = document.getElementById("clock24").checked;
+      const showDate = document.getElementById("clockDate").checked;
+      let hh = now.getHours();
+      if (!h24) hh = (hh % 12) || 12;
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const text = showDate ? `${String(hh).padStart(2, "0")}:${mm}` : `${String(hh).padStart(2, "0")}:${mm}`;
+      const off = document.createElement("canvas");
+      off.width = W; off.height = H;
+      const octx = off.getContext("2d");
+      octx.fillStyle = "#000";
+      octx.fillRect(0, 0, W, H);
+      octx.fillStyle = document.getElementById("clockColor").value;
+      octx.font = `bold ${Math.min(13, H - 2)}px monospace`;
+      octx.textAlign = "center";
+      octx.textBaseline = "middle";
+      octx.fillText(text, W / 2, H / 2 + 1);
+      const d = octx.getImageData(0, 0, W, H).data;
+      const fg = [];
+      for (let y = 0; y < H; y++) {
+        const row = [];
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          row.push([d[i], d[i + 1], d[i + 2]]);
+        }
+        fg.push(row);
+      }
+      renderSimFrame(fg, `Clock (Style ${document.getElementById("clockStyle").value})`);
+    }
+
     resizeCanvas(W, H);
     refreshStatus();
+    scheduleTextPreview(0);
   </script>
 </body>
 </html>

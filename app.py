@@ -8,7 +8,12 @@ import webbrowser
 from flask import Flask, jsonify, render_template, request
 import json
 
-from controller import BleController, parse_hex_color
+from controller import (
+    BleController,
+    parse_hex_color,
+    render_scrolling_text_frames,
+    render_text_image,
+)
 
 app = Flask(__name__)
 ble = BleController()
@@ -93,6 +98,52 @@ def api_orientation():
         return jsonify({"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh})
     except Exception as exc:
         return api_error(exc)
+
+
+@app.post("/api/preview/text")
+def api_preview_text():
+    body = request.get_json(silent=True) or {}
+    text = str(body.get("text", ""))
+    color = parse_hex_color(body.get("color", "#00ff88"))
+    use_bg = bool(body.get("use_bg", False))
+    bg_color = parse_hex_color(body.get("bg_color", "#000000"), (0, 0, 0)) if use_bg else (0, 0, 0)
+    font_mode = int(body.get("font_mode", 1))
+    speed = int(body.get("speed", 40))
+    font_size = int(body.get("font_size", 11))
+    auto_fit = bool(body.get("auto_fit", False))
+    lw, lh = ble.logical_size()
+
+    if font_mode in (1, 2):
+        direction = "right" if font_mode == 2 else "left"
+        imgs = render_scrolling_text_frames(
+            text=text,
+            logical_w=lw,
+            logical_h=lh,
+            color=color,
+            bg_color=bg_color,
+            font_size=font_size,
+            direction=direction,
+        )
+        delay_ms = int(140 - (max(0, min(100, speed)) / 100.0) * 115)
+    else:
+        imgs = [
+            render_text_image(
+                text=text,
+                logical_w=lw,
+                logical_h=lh,
+                color=color,
+                bg_color=bg_color,
+                font_size=font_size,
+                auto_fit=auto_fit,
+            )
+        ]
+        delay_ms = 0
+
+    frames = []
+    for im in imgs:
+        px = im.load()
+        frames.append([[list(px[x, y]) for x in range(lw)] for y in range(lh)])
+    return jsonify({"ok": True, "width": lw, "height": lh, "delay_ms": delay_ms, "frames": frames})
 
 
 @app.post("/api/text")

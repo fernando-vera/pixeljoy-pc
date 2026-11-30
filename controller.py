@@ -47,6 +47,21 @@ def _orient_image(img: Image.Image, orientation: int) -> Image.Image:
     return img
 
 
+def _draw_crisp_text(
+    img: Image.Image,
+    pos: tuple[int, int],
+    msg: str,
+    font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
+    color: tuple[int, int, int],
+) -> None:
+    """Draw text with a crisp alpha threshold so thin 1px strokes (like '!') stay sharp on LEDs."""
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).text(pos, msg, fill=255, font=font)
+    mask = mask.point(lambda v: 255 if v >= 70 else 0)
+    fg = Image.new("RGB", img.size, color)
+    img.paste(fg, (0, 0), mask)
+
+
 def render_text_png(
     text: str,
     logical_w: int,
@@ -58,6 +73,31 @@ def render_text_png(
     auto_fit: bool = False,
 ) -> bytes:
     """Render centered static text onto a logical frame, then rotate to physical panel."""
+    img = render_text_image(
+        text=text,
+        logical_w=logical_w,
+        logical_h=logical_h,
+        color=color,
+        bg_color=bg_color,
+        font_size=font_size,
+        auto_fit=auto_fit,
+    )
+    phys = _orient_image(img, orientation)
+    px = phys.load()
+    pw, ph = phys.size
+    return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
+
+
+def render_text_image(
+    text: str,
+    logical_w: int,
+    logical_h: int,
+    color: tuple[int, int, int] = (0, 255, 136),
+    bg_color: tuple[int, int, int] = (0, 0, 0),
+    font_size: int = 11,
+    auto_fit: bool = False,
+) -> Image.Image:
+    """Render centered static text onto a (logical_w x logical_h) RGB Image."""
     img = Image.new("RGB", (logical_w, logical_h), bg_color)
     draw = ImageDraw.Draw(img)
     msg = text or " "
@@ -67,7 +107,7 @@ def render_text_png(
         for sz in range(logical_h, 3, -1):
             candidate = _load_font(sz)
             b = draw.textbbox((0, 0), msg, font=candidate)
-            if (b[2] - b[0]) <= logical_w and (b[3] - b[1]) <= logical_h:
+            if (b[2] - b[0]) <= logical_w - 2 and (b[3] - b[1]) <= logical_h:
                 chosen_font = candidate
                 break
         font = chosen_font
@@ -77,21 +117,50 @@ def render_text_png(
     bbox = draw.textbbox((0, 0), msg, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
     if tw > logical_w and auto_fit:
-        # Render at full width then scale horizontally to fit without clipping
         wide = Image.new("RGB", (tw + 2, logical_h), bg_color)
-        wd = ImageDraw.Draw(wide)
         wy = (logical_h - th) // 2 - bbox[1]
-        wd.text((1 - bbox[0], wy), msg, fill=color, font=font)
-        img = wide.resize((logical_w, logical_h), Image.Resampling.LANCZOS)
+        _draw_crisp_text(wide, (1 - bbox[0], wy), msg, font, color)
+        img = wide.resize((logical_w, logical_h), Image.Resampling.BILINEAR)
     else:
         x = (logical_w - tw) // 2 - bbox[0]
         y = (logical_h - th) // 2 - bbox[1]
-        draw.text((x, y), msg, fill=color, font=font)
+        _draw_crisp_text(img, (x, y), msg, font, color)
+    return img
 
-    phys = _orient_image(img, orientation)
-    px = phys.load()
-    pw, ph = phys.size
-    return P.simple_png([[px[ix, iy] for ix in range(pw)] for iy in range(ph)])
+
+def render_scrolling_text_frames(
+    text: str,
+    logical_w: int,
+    logical_h: int,
+    color: tuple[int, int, int] = (0, 255, 136),
+    bg_color: tuple[int, int, int] = (0, 0, 0),
+    font_size: int = 11,
+    direction: str = "left",
+) -> list[Image.Image]:
+    """Build logical (logical_w x logical_h) RGB frames for clean looping scroll."""
+    font = _load_font(min(logical_h, font_size))
+    msg = text or " "
+    probe = Image.new("RGB", (1, 1), bg_color)
+    bbox = ImageDraw.Draw(probe).textbbox((0, 0), msg, font=font)
+    tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+
+    gap = max(16, logical_w // 2)
+    strip_w = tw + gap
+    strip = Image.new("RGB", (strip_w, logical_h), bg_color)
+    y = (logical_h - th) // 2 - bbox[1]
+    _draw_crisp_text(strip, (-bbox[0], y), msg, font, color)
+
+    step = 2 if strip_w > 24 else 1
+    offsets = list(range(0, strip_w, step))
+    if direction == "right":
+        offsets = [(-off) % strip_w for off in offsets]
+
+    repeats = (logical_w // strip_w) + 3
+    tiled = Image.new("RGB", (strip_w * repeats, logical_h), bg_color)
+    for r in range(repeats):
+        tiled.paste(strip, (r * strip_w, 0))
+
+    return [tiled.crop((off, 0, off + logical_w, logical_h)) for off in offsets]
 
 
 def render_scrolling_text_gif(
@@ -109,34 +178,19 @@ def render_scrolling_text_gif(
 
     Returns (gif_bytes, gif_speed_param).
     """
-    font = _load_font(min(logical_h, font_size))
-    msg = text or " "
-    probe = Image.new("RGB", (1, 1), bg_color)
-    bbox = ImageDraw.Draw(probe).textbbox((0, 0), msg, font=font)
-    tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
-
-    gap = max(16, logical_w // 2)
-    strip_w = tw + gap
-    strip = Image.new("RGB", (strip_w, logical_h), bg_color)
-    y = (logical_h - th) // 2 - bbox[1]
-    ImageDraw.Draw(strip).text((-bbox[0], y), msg, fill=color, font=font)
-
-    # Step 2px per frame to keep GIF size small and BLE transfer fast.
-    step = 2 if strip_w > 24 else 1
-    offsets = list(range(0, strip_w, step))
-    if direction == "right":
-        offsets = [(-off) % strip_w for off in offsets]
-
-    # Build tiled strip so slicing [off : off + logical_w] wraps seamlessly.
-    repeats = (logical_w // strip_w) + 3
-    tiled = Image.new("RGB", (strip_w * repeats, logical_h), bg_color)
-    for r in range(repeats):
-        tiled.paste(strip, (r * strip_w, 0))
-
-    frames: list[Image.Image] = []
-    for off in offsets:
-        crop = tiled.crop((off, 0, off + logical_w, logical_h))
-        frames.append(_orient_image(crop, orientation).convert("P", palette=Image.ADAPTIVE, colors=32))
+    logical_frames = render_scrolling_text_frames(
+        text=text,
+        logical_w=logical_w,
+        logical_h=logical_h,
+        color=color,
+        bg_color=bg_color,
+        font_size=font_size,
+        direction=direction,
+    )
+    frames = [
+        _orient_image(crop, orientation).convert("P", palette=Image.ADAPTIVE, colors=32)
+        for crop in logical_frames
+    ]
 
     # Map speed 0..100 -> frame delay 140ms..25ms and pixeljoy gif speed 200..950
     clamped = max(0, min(100, speed))
