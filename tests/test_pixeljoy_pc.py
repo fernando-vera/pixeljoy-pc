@@ -229,7 +229,7 @@ class TestMcpTools(unittest.TestCase):
 class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
     def test_all_presets_render_and_encode(self) -> None:
         presets = PresetEffectFactory.list_presets()
-        self.assertGreaterEqual(len(presets), 13)
+        self.assertGreaterEqual(len(presets), 20)
         for p in presets:
             fs = PresetEffectFactory.get(p["id"]).render(64, 16, speed=50)
             self.assertTrue(fs.is_animated)

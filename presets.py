@@ -449,6 +449,227 @@ class AuroraPreset(PresetEffect):
         return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
 
 
+class FireworksPreset(PresetEffect):
+    id = "fireworks"
+    name = "Fireworks"
+    description = "Colorful bursting fireworks with fading sparks"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 32
+        bursts = [
+            (width // 4, height // 2, 0, (255, 80, 120)),
+            (width // 2, max(3, height // 3), 10, (56, 220, 255)),
+            ((width * 3) // 4, height // 2, 20, (255, 220, 40)),
+        ]
+        angles = [i * (2 * math.pi / 10) for i in range(10)]
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            img = Image.new("RGB", (width, height), (0, 0, 6))
+            px = img.load()
+            for bx, by, start_t, (cr, cg, cb) in bursts:
+                age = (t - start_t) % num_frames
+                if age < 4:
+                    # Rising rocket
+                    ry = int(height - 1 - (age / 4.0) * (height - 1 - by))
+                    if 0 <= bx < width and 0 <= ry < height:
+                        px[bx, ry] = (255, 255, 220)
+                elif age < 16:
+                    # Expanding & fading burst ring
+                    p = (age - 4) / 12.0
+                    rad = 1.0 + p * min(height * 0.6, 8.0)
+                    fade = max(0.0, 1.0 - p)
+                    col = (int(cr * fade), int(cg * fade), int(cb * fade))
+                    for ang in angles:
+                        sx = int(round(bx + math.cos(ang) * rad * 1.4))
+                        sy = int(round(by + math.sin(ang) * rad * 0.75 + p * 1.5))
+                        if 0 <= sx < width and 0 <= sy < height:
+                            px[sx, sy] = col
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class NeonSnakePreset(PresetEffect):
+    id = "snake"
+    name = "Neon Snake"
+    description = "Glowing arcade snake weaving across the strip"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 32
+        tail_len = 14
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            px = img.load()
+            for k in range(tail_len):
+                frac = ((t - k * 0.5) / num_frames) % 1.0
+                x = int(round(frac * width)) % width
+                y = int(round((height - 1) * (0.5 + 0.36 * math.sin(frac * 4 * math.pi))))
+                fade = 1.0 - (k / tail_len)
+                col = (200, 255, 180) if k == 0 else (0, int(255 * fade), int(120 * fade))
+                px[x, y] = col
+                if y + 1 < height:
+                    px[x, y + 1] = col
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class RetroPongPreset(PresetEffect):
+    id = "pong"
+    name = "Retro Pong"
+    description = "Classic 2-paddle Pong rally"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 32
+        pad_h = max(4, height // 3)
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            # Triangle wave 0 -> 1 -> 0 for constant-speed horizontal rally
+            tri = 1.0 - abs(((t / num_frames) * 2.0) - 1.0)
+            bx = int(round(3 + tri * (width - 7)))
+            by = int(round(1 + (0.5 + 0.45 * math.sin(theta * 2)) * (height - 3)))
+            ly = max(0, min(height - pad_h, by - pad_h // 2))
+            ry = max(0, min(height - pad_h, int(round(height / 2 + (by - height / 2) * (0.4 + 0.6 * tri))) - pad_h // 2))
+
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            # Center net
+            for y in range(0, height, 3):
+                draw.point((width // 2, y), fill=(40, 50, 70))
+            # Paddles & ball
+            draw.rectangle([1, ly, 2, ly + pad_h - 1], fill=(56, 189, 248))
+            draw.rectangle([width - 3, ry, width - 2, ry + pad_h - 1], fill=(255, 77, 166))
+            draw.rectangle([bx, by, min(width - 1, bx + 1), min(height - 1, by + 1)], fill=(255, 255, 255))
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class DnaHelixPreset(PresetEffect):
+    id = "dna"
+    name = "DNA Helix"
+    description = "Rotating cyan & magenta double helix"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            px = img.load()
+            for x in range(width):
+                ang = (x / max(1, width)) * 4 * math.pi - theta
+                y1 = int(round((height - 1) * (0.5 + 0.38 * math.sin(ang))))
+                y2 = int(round((height - 1) * (0.5 - 0.38 * math.sin(ang))))
+                if x % 4 == 0:
+                    lo, hi = min(y1, y2), max(y1, y2)
+                    for ry in range(lo + 1, hi):
+                        px[x, ry] = (70, 90, 120)
+                px[x, y1] = (0, 230, 255)
+                px[x, y2] = (255, 60, 180)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class LavaLampPreset(PresetEffect):
+    id = "lava"
+    name = "Lava Lamp"
+    description = "Warm glowing blobs floating and merging"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            theta = (t / num_frames) * 2 * math.pi
+            blobs = [
+                (width * (0.25 + 0.15 * math.sin(theta)), height * (0.5 + 0.3 * math.cos(theta))),
+                (width * (0.55 + 0.18 * math.cos(theta)), height * (0.5 - 0.3 * math.sin(theta))),
+                (width * (0.80 - 0.14 * math.sin(theta)), height * (0.5 + 0.25 * math.sin(theta))),
+            ]
+            img = Image.new("RGB", (width, height), (25, 0, 35))
+            px = img.load()
+            for y in range(height):
+                for x in range(width):
+                    field = sum(24.0 / (1.0 + ((x - bx) * 0.55) ** 2 + (y - by) ** 2) for bx, by in blobs)
+                    if field > 1.8:
+                        px[x, y] = (255, 220, 60)
+                    elif field > 1.1:
+                        px[x, y] = (255, 90, 40)
+                    elif field > 0.7:
+                        px[x, y] = (180, 20, 110)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class ThunderStormPreset(PresetEffect):
+    id = "lightning"
+    name = "Thunder Storm"
+    description = "Stormy rain with bright lightning flashes"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        rng = random.Random(303)
+        num_frames = 24
+        drops = [(rng.randrange(width), rng.randrange(height), rng.choice((1, 2))) for _ in range(max(16, width // 2))]
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            flash = t in (6, 7, 17)
+            bg = (25, 35, 60) if flash else (4, 8, 18)
+            img = Image.new("RGB", (width, height), bg)
+            draw = ImageDraw.Draw(img)
+            px = img.load()
+            # Top storm clouds
+            cloud_col = (120, 140, 180) if flash else (35, 45, 70)
+            draw.rectangle([0, 0, width - 1, 2], fill=cloud_col)
+            # Seamless rain
+            frac = t / num_frames
+            for rx, ry, loops in drops:
+                y = int(round(ry + frac * height * loops)) % height
+                if y >= 3:
+                    px[rx, y] = (80, 150, 230)
+            # Lightning bolt on flash frames
+            if flash:
+                bx = width // 3 if t < 12 else (width * 2) // 3
+                pts = [(bx, 2), (bx - 2, height // 3), (bx + 2, (height * 2) // 3), (bx - 1, height - 1)]
+                draw.line(pts, fill=(230, 250, 255), width=2)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
+class BouncingOrbsPreset(PresetEffect):
+    id = "orbs"
+    name = "Bouncing Orbs"
+    description = "Colorful glowing orbs bouncing with gravity"
+
+    def render(self, width: int, height: int, speed: int = 50) -> DisplayFrameSet:
+        num_frames = 24
+        orbs = [
+            (0.12, 0.0, (255, 60, 60)),
+            (0.31, 0.2, (255, 190, 0)),
+            (0.50, 0.4, (34, 220, 120)),
+            (0.69, 0.6, (56, 189, 248)),
+            (0.88, 0.8, (210, 90, 255)),
+        ]
+        frames: list[Image.Image] = []
+        for t in range(num_frames):
+            img = Image.new("RGB", (width, height), (0, 0, 0))
+            draw = ImageDraw.Draw(img)
+            for xf, phase, col in orbs:
+                u = ((t / num_frames) + phase) % 1.0
+                # Parabolic bounce: 0 at u=0 and u=1, peak 1 at u=0.5
+                arc = 4.0 * u * (1.0 - u)
+                cx = int(round(xf * (width - 1)))
+                cy = int(round((height - 3) - arc * (height - 5)))
+                draw.ellipse([cx - 2, cy - 2, cx + 2, cy + 2], fill=col)
+            frames.append(img)
+        delay_ms, _ = speed_to_timing(speed)
+        return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label=f"Preset: {self.name}")
+
+
 class PresetEffectFactory:
     """Registry of all built-in procedural animation presets."""
 
@@ -468,6 +689,13 @@ class PresetEffectFactory:
             ConfettiPreset(),
             PacChompPreset(),
             AuroraPreset(),
+            FireworksPreset(),
+            NeonSnakePreset(),
+            RetroPongPreset(),
+            DnaHelixPreset(),
+            LavaLampPreset(),
+            ThunderStormPreset(),
+            BouncingOrbsPreset(),
         )
     }
 
