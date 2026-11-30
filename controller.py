@@ -55,7 +55,9 @@ def _draw_crisp_text(
     font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
     color: tuple[int, int, int],
 ) -> None:
-    ImageDraw.Draw(img).text(pos, msg, fill=color, font=font)
+    d = ImageDraw.Draw(img)
+    d.fontmode = "1"
+    d.text(pos, msg, fill=color, font=font)
 
 
 def _split_two_lines(msg: str) -> tuple[str, str] | None:
