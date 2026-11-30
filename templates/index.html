@@ -308,6 +308,7 @@
       <button class="tab-btn" onclick="switchTab('draw', this)"><svg class="ic"><use href="#ic-brush"/></svg> Draw &amp; Animate</button>
       <button class="tab-btn" onclick="switchTab('photo', this)"><svg class="ic"><use href="#ic-image"/></svg> Photo &amp; Pan GIF</button>
       <button class="tab-btn" onclick="switchTab('presets', this)"><svg class="ic"><use href="#ic-sparkles"/></svg> Presets, Clock &amp; Timer</button>
+      <button class="tab-btn" onclick="switchTab('library', this)"><svg class="ic"><use href="#ic-download"/></svg> My Library (<span id="libraryCount">0</span>)</button>
       <button class="tab-btn" onclick="switchTab('scenes', this)"><svg class="ic"><use href="#ic-layers"/></svg> Scenes (<span id="sceneCount">0</span>)</button>
       <button class="tab-btn" onclick="switchTab('widgets', this)"><svg class="ic"><use href="#ic-cpu"/></svg> Live Widgets &amp; Audio</button>
     </div>
@@ -439,12 +440,12 @@
           <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')"><svg class="ic"><use href="#ic-plus"/></svg> AI Generate New</button>
         </div>
 
-        <!-- Local Saved Drawings Library (Shared across PC, Phone, iPad) -->
+        <!-- Local Saved Animations & Drawings Library (Shared across PC, Phone, iPad) -->
         <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
           <div class="row" style="margin-bottom: 8px;">
-            <strong style="font-size:0.83rem; color:var(--accent);">Saved Drawings (Local PC Library)</strong>
-            <input id="spriteNameInput" type="text" placeholder="Drawing name (e.g. Beach)..." style="min-width:190px;" />
-            <button class="success" onclick="saveSpriteLocal()"><svg class="ic"><use href="#ic-download"/></svg> Save Local</button>
+            <strong style="font-size:0.83rem; color:var(--accent);">Save Animation / Drawing to My Library</strong>
+            <input id="spriteNameInput" type="text" placeholder="Name (e.g. Christmas Tree)..." style="min-width:190px;" />
+            <button class="success" onclick="saveSpriteLocal()"><svg class="ic"><use href="#ic-download"/></svg> Save to My Library (All Frames)</button>
             <button class="secondary" onclick="saveSpriteJson()">Download JSON</button>
             <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()">Import JSON</button>
             <input id="spriteLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSpriteJson(event)" />
@@ -546,6 +547,23 @@
             <span id="timerReadout" style="font-family:monospace; font-size:1rem; font-weight:700; color:var(--accent); margin-left:6px;">01:00</span>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- TAB 4.5: MY LIBRARY (USER ANIMATIONS & IMAGES) -->
+    <div id="tab-library" class="tab-pane">
+      <div class="card">
+        <h2>
+          <span>My Saved Animations &amp; Images</span>
+          <div class="row" style="gap:6px;">
+            <button class="secondary lib-filter active" data-filter="all" onclick="setLibraryFilter('all', this)">All</button>
+            <button class="secondary lib-filter" data-filter="animation" onclick="setLibraryFilter('animation', this)">Animations</button>
+            <button class="secondary lib-filter" data-filter="image" onclick="setLibraryFilter('image', this)">Images</button>
+            <button class="secondary" onclick="loadSavedSprites()">Refresh</button>
+          </div>
+        </h2>
+        <div id="userLibraryGrid" class="grid3"></div>
+        <div class="hint">Save any multi-frame AI animation or drawing from <strong>Draw &amp; Animate</strong> → <strong>Save to My Library (All Frames)</strong> and it will appear here with a live animated thumbnail for 1-click playback.</div>
       </div>
     </div>
 
@@ -1810,16 +1828,80 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
+    let cachedUserSprites = [];
+    let userLibraryFilter = "all";
+
+    function setLibraryFilter(filter, btn) {
+      userLibraryFilter = filter;
+      document.querySelectorAll(".lib-filter").forEach(b => b.classList.toggle("active", b === btn));
+      renderUserLibrary();
+    }
+
+    function renderUserLibrary() {
+      const grid = document.getElementById("userLibraryGrid");
+      if (!grid) return;
+      grid.innerHTML = "";
+      const filtered = cachedUserSprites.filter(s => userLibraryFilter === "all" || s.kind === userLibraryFilter);
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="hint" style="grid-column:1/-1;margin:8px 0;">No saved ${userLibraryFilter === "all" ? "animations or images" : userLibraryFilter + "s"} yet. Go to <strong>Draw &amp; Animate</strong> and click <strong>Save to My Library (All Frames)</strong>!</div>`;
+        return;
+      }
+      filtered.forEach(s => {
+        const card = document.createElement("div");
+        card.className = "preset-card";
+        card.style.cursor = "default";
+        const enc = encodeURIComponent(s.name);
+        const kindLabel = s.frames > 1 ? `Animation · ${s.frames}f` : `Image · 1f`;
+        card.innerHTML = `
+          <img src="/api/sprites/${enc}/thumb.gif?v=${s.updated || 0}" alt="${s.name}" loading="lazy"
+               style="width:100%;height:48px;object-fit:contain;image-rendering:pixelated;background:#000;border-radius:6px;border:1px solid #222;cursor:pointer;" />
+          <strong>${s.name}</strong>
+          <small>${kindLabel} · ${s.width}×${s.height}</small>
+          <div class="row" style="margin-top:6px;gap:6px;">
+            <button style="flex:1;padding:4px 8px;font-size:0.78rem;" data-act="send">Send</button>
+            <button class="secondary" style="padding:4px 8px;font-size:0.78rem;" data-act="edit">Edit</button>
+            <button class="danger" style="padding:4px 8px;font-size:0.78rem;" data-act="del" title="Delete">×</button>
+          </div>
+        `;
+        card.querySelector("img").onclick = () => sendSavedSprite(s.name);
+        card.querySelector('[data-act="send"]').onclick = () => sendSavedSprite(s.name);
+        card.querySelector('[data-act="edit"]').onclick = async () => {
+          await loadSavedSprite(s.name);
+          const drawBtn = Array.from(document.querySelectorAll(".tab-btn")).find(b => (b.getAttribute("onclick") || "").includes("'draw'"));
+          if (drawBtn) switchTab("draw", drawBtn);
+        };
+        card.querySelector('[data-act="del"]').onclick = () => deleteSavedSprite(s.name);
+        grid.appendChild(card);
+      });
+    }
+
+    async function sendSavedSprite(name) {
+      try {
+        showToast(`Sending "${name}"...`);
+        const d = await postJson(`/api/sprites/${encodeURIComponent(name)}/send`, {});
+        if (d.preview) playSimFrames(d.preview.frames, d.preview.delay_ms, `My Library: ${name}`);
+        logMsg(`Sent "${name}" from My Library to panel.`);
+        showToast(`Sent "${name}"!`);
+      } catch (e) {
+        logMsg(`Error: ${e.message}`);
+        showToast(e.message, "err");
+      }
+    }
+
     async function loadSavedSprites() {
       try {
         const data = await (await fetch("/api/sprites")).json();
+        cachedUserSprites = data.sprites || [];
+        const cntEl = document.getElementById("libraryCount");
+        if (cntEl) cntEl.textContent = String(cachedUserSprites.length);
+        renderUserLibrary();
         const el = document.getElementById("savedSpritesList");
         el.innerHTML = "";
-        if (!data.sprites || !data.sprites.length) {
-          el.innerHTML = `<span class="hint" style="margin:0;">No saved drawings yet. Name your drawing and click Save Local.</span>`;
+        if (!cachedUserSprites.length) {
+          el.innerHTML = `<span class="hint" style="margin:0;">No saved animations/images yet. Name yours and click Save to My Library.</span>`;
           return;
         }
-        data.sprites.forEach(s => {
+        cachedUserSprites.forEach(s => {
           const wrap = document.createElement("div");
           wrap.className = "row";
           wrap.style.cssText = "background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:4px 8px;gap:6px;";

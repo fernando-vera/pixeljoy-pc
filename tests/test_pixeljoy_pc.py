@@ -450,13 +450,24 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
         self.assertEqual(ares.status_code, 200)
         self.assertEqual(len(ares.get_json()["frames"]), 8)
 
-        sres = client.post("/api/sprites", json={"name": "unit_test_beach", "frames": [sample_grid]})
+        sres = client.post("/api/sprites", json={"name": "unit_test_beach", "frames": [sample_grid, sample_grid]})
         self.assertEqual(sres.status_code, 200)
-        names = [s["name"] for s in client.get("/api/sprites").get_json()["sprites"]]
+        sprites_list = client.get("/api/sprites").get_json()["sprites"]
+        names = [s["name"] for s in sprites_list]
         self.assertIn("unit_test_beach", names)
+        tres = client.get("/api/sprites/unit_test_beach/thumb.gif")
+        self.assertEqual(tres.status_code, 200)
+        self.assertEqual(tres.mimetype, "image/gif")
+        self.assertTrue(tres.data.startswith(b"GIF8"))
+        with patch.object(web_app, "_auto_connect_if_needed"), \
+             patch.object(web_app.ble, "run", return_value=None):
+            send_res = client.post("/api/sprites/unit_test_beach/send", json={})
+            self.assertEqual(send_res.status_code, 200)
+            self.assertTrue(send_res.get_json()["ok"])
+            self.assertIn("preview", send_res.get_json())
         gres = client.get("/api/sprites/unit_test_beach")
         self.assertEqual(gres.status_code, 200)
-        self.assertEqual(len(gres.get_json()["frames"]), 1)
+        self.assertEqual(len(gres.get_json()["frames"]), 2)
         dres = client.delete("/api/sprites/unit_test_beach")
         self.assertEqual(dres.status_code, 200)
 

@@ -27,6 +27,7 @@ pomodoro_runner = PomodoroRunner(ble)
 notifier = NotificationManager(ble)
 
 _PRESET_THUMB_CACHE: dict[str, bytes] = {}
+_SPRITE_THUMB_CACHE: dict[tuple[str, int], bytes] = {}
 _AUDIO_STREAM_ACTIVE: bool = False
 SAVED_SPRITES_DIR = Path(__file__).resolve().parent / "saved_sprites"
 SAVED_SPRITES_DIR.mkdir(exist_ok=True)
@@ -333,17 +334,78 @@ def api_list_sprites():
     for p in sorted(SAVED_SPRITES_DIR.glob("*.json")):
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
+            frame_count = len(d.get("frames") or [])
             items.append(
                 {
                     "name": p.stem,
-                    "frames": len(d.get("frames") or []),
+                    "frames": frame_count,
+                    "kind": "animation" if frame_count > 1 else "image",
                     "width": d.get("width", 64),
                     "height": d.get("height", 16),
+                    "speed": d.get("speed", 55),
+                    "bounce": bool(d.get("bounce", False)),
+                    "updated": int(p.stat().st_mtime),
                 }
             )
         except Exception:
             continue
     return jsonify({"ok": True, "sprites": items})
+
+
+@app.get("/api/sprites/<name>/thumb.gif")
+def api_sprite_thumb(name: str):
+    safe = _safe_sprite_name(name)
+    path = SAVED_SPRITES_DIR / f"{safe}.json"
+    if not path.exists():
+        return api_error(FileNotFoundError(f"Sprite '{name}' not found"), 404)
+    try:
+        key = (safe, path.stat().st_mtime_ns)
+        if key not in _SPRITE_THUMB_CACHE:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            frames = d.get("frames") or []
+            if not frames:
+                return api_error(ValueError("Sprite has no frames"), 400)
+            fs = grids_to_frame_set(
+                frames,
+                int(d.get("width", 64)),
+                int(d.get("height", 16)),
+                speed=int(d.get("speed", 55)),
+                bounce=bool(d.get("bounce", False)),
+            )
+            gif_bytes, _ = fs.to_gif_bytes(orientation=0, colors=64)
+            _SPRITE_THUMB_CACHE[key] = gif_bytes
+        return Response(_SPRITE_THUMB_CACHE[key], mimetype="image/gif", headers={"Cache-Control": "no-cache"})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/sprites/<name>/send")
+def api_send_sprite(name: str):
+    _stop_background_shows()
+    safe = _safe_sprite_name(name)
+    path = SAVED_SPRITES_DIR / f"{safe}.json"
+    if not path.exists():
+        return api_error(FileNotFoundError(f"Sprite '{name}' not found"), 404)
+    body = request.get_json(silent=True) or {}
+    try:
+        _auto_connect_if_needed()
+        d = json.loads(path.read_text(encoding="utf-8"))
+        frames = d.get("frames") or []
+        if not frames:
+            return api_error(ValueError("Sprite has no frames"), 400)
+        speed = int(body.get("speed", d.get("speed", 55)))
+        bounce = bool(body.get("bounce", d.get("bounce", False)))
+        fs = grids_to_frame_set(
+            frames,
+            int(d.get("width", 64)),
+            int(d.get("height", 16)),
+            speed=speed,
+            bounce=bounce,
+        )
+        ble.run(ble._send_frame_set(fs, colors=64), timeout=35.0)
+        return jsonify({"ok": True, "name": safe, "preview": fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc)
 
 
 @app.post("/api/sprites")
