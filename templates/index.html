@@ -135,6 +135,17 @@
       background: #090b10; border: 1px solid var(--border); border-radius: 8px;
       padding: 8px 10px; max-height: 110px; overflow-y: auto; white-space: pre-wrap; color: var(--muted);
     }
+    #toastWrap {
+      position: fixed; top: 16px; right: 16px; z-index: 999;
+      display: grid; gap: 8px; max-width: 340px; pointer-events: none;
+    }
+    .toast {
+      padding: 10px 14px; border-radius: 10px; font-size: 0.83rem; font-weight: 600;
+      border: 1px solid var(--border); background: #182030; color: var(--text);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .toast.ok { border-color: var(--ok); color: #86efac; }
+    .toast.err { border-color: var(--err); color: #fca5a5; }
   </style>
 </head>
 <body>
@@ -167,7 +178,11 @@
     <symbol id="ic-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></symbol>
     <symbol id="ic-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
     <symbol id="ic-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="ic-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></symbol>
+    <symbol id="ic-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/></symbol>
+    <symbol id="ic-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
   </svg>
+  <div id="toastWrap"></div>
   <div class="wrap">
     <!-- Persistent Top Utility Bar -->
     <div class="topbar">
@@ -219,6 +234,7 @@
       <button class="tab-btn" onclick="switchTab('photo', this)"><svg class="ic"><use href="#ic-image"/></svg> Photo &amp; Pan GIF</button>
       <button class="tab-btn" onclick="switchTab('presets', this)"><svg class="ic"><use href="#ic-sparkles"/></svg> Presets, Clock &amp; Timer</button>
       <button class="tab-btn" onclick="switchTab('scenes', this)"><svg class="ic"><use href="#ic-layers"/></svg> Scenes (<span id="sceneCount">0</span>)</button>
+      <button class="tab-btn" onclick="switchTab('widgets', this)"><svg class="ic"><use href="#ic-cpu"/></svg> Live Widgets &amp; Audio</button>
     </div>
 
     <!-- TAB 1: TEXT -->
@@ -231,6 +247,13 @@
           <label><input id="useBg" type="checkbox" onchange="scheduleTextPreview()"> BG <input id="bgColor" type="color" value="#000000" oninput="scheduleTextPreview()"></label>
           <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:58px;" oninput="scheduleTextPreview()"></label>
           <label><input id="textAutoFit" type="checkbox" checked onchange="scheduleTextPreview()"> Auto-fit</label>
+          <label>Font
+            <select id="textFontStyle" onchange="scheduleTextPreview()">
+              <option value="pixel" selected>Crisp Pixel</option>
+              <option value="bold">Bold Block</option>
+              <option value="smooth">Smooth</option>
+            </select>
+          </label>
           <label>Mode
             <select id="textMode" onchange="scheduleTextPreview()">
               <option value="0">Static</option>
@@ -312,6 +335,10 @@
           <button class="secondary" onclick="sendPixels()"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
           <button onclick="sendAnimation()"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
           <button class="success" onclick="addDrawToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
+          <button class="secondary" onclick="saveSpriteJson()"><svg class="ic"><use href="#ic-download"/></svg> Save Project</button>
+          <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()"><svg class="ic"><use href="#ic-upload"/></svg> Load Project</button>
+          <input id="spriteLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSpriteJson(event)" />
+          <button class="secondary" onclick="exportSpriteGif()"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
         </div>
       </div>
     </div>
@@ -368,6 +395,7 @@
         <div class="row" style="margin-top:12px;">
           <button onclick="sendSelectedPreset()"><svg class="ic"><use href="#ic-send"/></svg> Send Preset</button>
           <button class="success" onclick="addPresetToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add Preset to Scene</button>
+          <button class="secondary" onclick="resumeCarousel()"><svg class="ic"><use href="#ic-play"/></svg> Resume Onboard Carousel</button>
         </div>
       </div>
 
@@ -427,6 +455,90 @@
           <button class="secondary" onclick="clearScene()"><svg class="ic"><use href="#ic-trash"/></svg> Clear All</button>
         </div>
         <div id="sceneList" style="display:grid; gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- TAB 6: LIVE WIDGETS & AUDIO -->
+    <div id="tab-widgets" class="tab-pane">
+      <div class="grid2">
+        <!-- Live Audio Visualizer -->
+        <div class="card">
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-mic"/></svg>Live Audio Visualizer (PC Mic)</span></h2>
+          <p class="hint" style="margin-top:0; margin-bottom:10px;">Captures live microphone audio via Web Audio FFT and streams equalizer bars to the simulator &amp; panel.</p>
+          <div class="row">
+            <button id="audioStartBtn" class="success" onclick="startAudioViz()"><svg class="ic"><use href="#ic-mic"/></svg> Start Mic</button>
+            <button id="audioStopBtn" class="danger" onclick="stopAudioViz()" disabled><svg class="ic"><use href="#ic-stop"/></svg> Stop</button>
+            <label><input id="audioSendPanel" type="checkbox" checked> Stream to Panel</label>
+          </div>
+        </div>
+
+        <!-- 2-Team Scoreboard -->
+        <div class="card">
+          <h2><span>Scoreboard / Counter</span></h2>
+          <div class="row" style="margin-bottom:8px;">
+            <label>Left <input id="scoreLeftColor" type="color" value="#38bdf8" onchange="updateScoreboard()"></label>
+            <button class="secondary" onclick="bumpScore('left', -1)">-1</button>
+            <strong id="scoreLeftVal" style="font-family:monospace; font-size:1.1rem; min-width:26px; text-align:center;">00</strong>
+            <button onclick="bumpScore('left', 1)">+1</button>
+            <span style="color:var(--muted); font-weight:700;">VS</span>
+            <label>Right <input id="scoreRightColor" type="color" value="#ff4da6" onchange="updateScoreboard()"></label>
+            <button class="secondary" onclick="bumpScore('right', -1)">-1</button>
+            <strong id="scoreRightVal" style="font-family:monospace; font-size:1.1rem; min-width:26px; text-align:center;">00</strong>
+            <button onclick="bumpScore('right', 1)">+1</button>
+          </div>
+          <div class="row">
+            <button onclick="updateScoreboard(true)"><svg class="ic"><use href="#ic-send"/></svg> Send Score</button>
+            <button class="secondary" onclick="resetScoreboard()"><svg class="ic"><use href="#ic-reset"/></svg> Reset</button>
+          </div>
+        </div>
+
+        <!-- Pomodoro Focus Timer -->
+        <div class="card">
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-timer"/></svg>Pomodoro Focus Timer</span></h2>
+          <div class="row" style="margin-bottom:8px;">
+            <label>Focus (m) <input id="pomoWork" type="number" min="1" max="90" value="25" style="width:58px;"></label>
+            <label>Break (m) <input id="pomoBreak" type="number" min="1" max="30" value="5" style="width:58px;"></label>
+            <span id="pomoReadout" style="font-family:monospace; font-weight:700; color:var(--warn);">Focus 25:00</span>
+          </div>
+          <div class="row">
+            <button class="success" onclick="startPomodoro()"><svg class="ic"><use href="#ic-play"/></svg> Start</button>
+            <button class="secondary" onclick="pausePomodoro()"><svg class="ic"><use href="#ic-pause"/></svg> Pause</button>
+            <button class="secondary" onclick="resetPomodoro()"><svg class="ic"><use href="#ic-reset"/></svg> Reset</button>
+          </div>
+        </div>
+
+        <!-- PC System Monitor -->
+        <div class="card">
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-cpu"/></svg>PC System Monitor (CPU &amp; RAM)</span></h2>
+          <p class="hint" style="margin-top:0; margin-bottom:10px;">Live 2-bar desk monitor updating every 2 seconds.</p>
+          <div class="row">
+            <button class="success" onclick="startSysmon()"><svg class="ic"><use href="#ic-play"/></svg> Start Monitor</button>
+            <button class="danger" onclick="stopSysmon()"><svg class="ic"><use href="#ic-stop"/></svg> Stop</button>
+            <span id="sysmonReadout" style="font-family:monospace; color:var(--accent);">CPU --% | RAM --%</span>
+          </div>
+        </div>
+
+        <!-- Weather Ticker -->
+        <div class="card">
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-sun"/></svg>Weather Ticker</span></h2>
+          <div class="row">
+            <input id="weatherCity" type="text" value="Seattle" placeholder="City name..." style="flex:1;" />
+            <label>Color <input id="weatherColor" type="color" value="#38bdf8"></label>
+            <button class="secondary" onclick="fetchWeather(false)"><svg class="ic"><use href="#ic-eye"/></svg> Preview</button>
+            <button onclick="fetchWeather(true)"><svg class="ic"><use href="#ic-send"/></svg> Send</button>
+          </div>
+        </div>
+
+        <!-- Temporary Alert / Notification -->
+        <div class="card">
+          <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-bell"/></svg>Temporary Alert (Auto-Resumes)</span></h2>
+          <div class="row">
+            <input id="notifyText" type="text" value="DINNER READY!" style="flex:1;" />
+            <label>Color <input id="notifyColor" type="color" value="#ffcc00"></label>
+            <label>Sec <input id="notifySec" type="number" min="2" max="60" value="8" style="width:55px;"></label>
+            <button onclick="sendNotify()"><svg class="ic"><use href="#ic-bell"/></svg> Flash Alert</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1321,6 +1433,7 @@
             bg_color: document.getElementById("bgColor").value,
             font_size: Number(document.getElementById("textSize").value),
             auto_fit: document.getElementById("textAutoFit").checked,
+            font_style: document.getElementById("textFontStyle").value,
             font_mode: Number(document.getElementById("textMode").value),
             speed: Number(document.getElementById("textSpeed").value),
           });
@@ -1350,9 +1463,19 @@
       renderSimFrame(fg, `Clock (Style ${document.getElementById("clockStyle").value})`);
     }
 
+    function showToast(msg, kind = "ok") {
+      const wrap = document.getElementById("toastWrap");
+      const el = document.createElement("div");
+      el.className = `toast ${kind}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
     function logMsg(msg) {
       const el = document.getElementById("log");
       el.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + el.textContent;
+      if (/^error|failed|scan error|connect error/i.test(msg)) showToast(msg, "err");
     }
     async function postJson(url, body = {}) {
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1425,9 +1548,11 @@
           text: document.getElementById("textInput").value, color: document.getElementById("textColor").value,
           use_bg: document.getElementById("useBg").checked, bg_color: document.getElementById("bgColor").value,
           font_size: Number(document.getElementById("textSize").value), auto_fit: document.getElementById("textAutoFit").checked,
+          font_style: document.getElementById("textFontStyle").value,
           font_mode: Number(document.getElementById("textMode").value), speed: Number(document.getElementById("textSpeed").value),
         });
         logMsg("Text sent.");
+        showToast("Text sent to panel");
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
     async function sendClock() {
@@ -1437,6 +1562,234 @@
           date: document.getElementById("clockDate").checked, color: document.getElementById("clockColor").value,
         });
         logMsg("Clock sent.");
+        showToast("Clock mode sent");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    // --- Draw Studio: Save / Load JSON & Export GIF ---
+    function saveSpriteJson() {
+      const payload = {
+        width: W, height: H,
+        speed: Number(document.getElementById("animSpeed").value),
+        bounce: document.getElementById("animBounce").checked,
+        frames: animFrames,
+      };
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "pixeljoy-sprite.json";
+      a.click();
+      showToast("Saved sprite project JSON");
+    }
+    function loadSpriteJson(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const d = JSON.parse(reader.result);
+          if (!Array.isArray(d.frames) || !d.frames.length) throw new Error("Invalid sprite JSON");
+          animFrames = d.frames;
+          undoStacks = animFrames.map(() => []);
+          redoStacks = animFrames.map(() => []);
+          if (typeof d.speed === "number") document.getElementById("animSpeed").value = d.speed;
+          if (typeof d.bounce === "boolean") document.getElementById("animBounce").checked = d.bounce;
+          selectFrame(0);
+          logMsg(`Loaded ${animFrames.length} frame(s) from ${file.name}.`);
+          showToast(`Loaded ${animFrames.length} frames`);
+        } catch (e) { logMsg(`Error: ${e.message}`); }
+      };
+      reader.readAsText(file);
+    }
+    async function exportSpriteGif() {
+      try {
+        const res = await fetch("/api/animation/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            frames: animFrames,
+            speed: Number(document.getElementById("animSpeed").value),
+            bounce: document.getElementById("animBounce").checked,
+          }),
+        });
+        if (!res.ok) throw new Error("Export failed");
+        const blob = await res.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "pixeljoy-sprite.gif";
+        a.click();
+        showToast("Exported GIF!");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function resumeCarousel() {
+      try {
+        const d = await postJson("/api/carousel/resume");
+        logMsg(`Resumed onboard carousel (${d.items} items).`);
+        showToast(`Onboard carousel resumed (${d.items} items)`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    // --- Tab 6: Live Audio Visualizer (Web Audio API Mic FFT) ---
+    let audioCtx = null, audioStream = null, audioTimer = null, audioBusy = false;
+    async function startAudioViz() {
+      try {
+        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = audioCtx.createMediaStreamSource(audioStream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+        document.getElementById("audioStartBtn").disabled = true;
+        document.getElementById("audioStopBtn").disabled = false;
+        showToast("Live Mic Visualizer started");
+        let lastPanelSend = 0;
+        audioTimer = setInterval(async () => {
+          analyser.getByteFrequencyData(bins);
+          const bars = [];
+          const barCount = 16;
+          const step = Math.max(1, Math.floor(bins.length / barCount));
+          for (let i = 0; i < barCount; i++) {
+            bars.push(Math.min(1, (bins[i * step] || 0) / 220));
+          }
+          // Render locally in simulator immediately
+          const fg = makeGrid(W, H);
+          const stride = Math.max(2, Math.floor(W / barCount));
+          const bw = Math.max(1, stride - 1);
+          for (let i = 0; i < barCount; i++) {
+            const x0 = i * stride;
+            const bh = Math.round(bars[i] * (H - 1));
+            for (let y = H - bh; y < H; y++) {
+              const frac = (H - 1 - y) / Math.max(1, H - 1);
+              const col = frac > 0.72 ? [255, 60, 40] : frac > 0.42 ? [255, 205, 0] : [0, 235, 130];
+              for (let x = x0; x < Math.min(W, x0 + bw); x++) fg[y][x] = col;
+            }
+          }
+          stopSimAnim();
+          renderSimFrame(fg, "Live Mic Audio Visualizer");
+          const now = Date.now();
+          if (document.getElementById("audioSendPanel").checked && !audioBusy && now - lastPanelSend > 280) {
+            lastPanelSend = now;
+            audioBusy = true;
+            try { await postJson("/api/audio-frame", { bars }); } catch (_) {}
+            audioBusy = false;
+          }
+        }, 70);
+      } catch (e) { logMsg(`Error: Mic access failed (${e.message})`); }
+    }
+    function stopAudioViz() {
+      if (audioTimer) { clearInterval(audioTimer); audioTimer = null; }
+      if (audioStream) { audioStream.getTracks().forEach(t => t.stop()); audioStream = null; }
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      document.getElementById("audioStartBtn").disabled = false;
+      document.getElementById("audioStopBtn").disabled = true;
+      logMsg("Audio Visualizer stopped.");
+    }
+
+    // --- Tab 6: Scoreboard ---
+    let scoreLeft = 0, scoreRight = 0;
+    function bumpScore(side, delta) {
+      if (side === "left") scoreLeft = Math.max(0, Math.min(999, scoreLeft + delta));
+      else scoreRight = Math.max(0, Math.min(999, scoreRight + delta));
+      document.getElementById("scoreLeftVal").textContent = String(scoreLeft).padStart(2, "0");
+      document.getElementById("scoreRightVal").textContent = String(scoreRight).padStart(2, "0");
+      updateScoreboard(true);
+    }
+    function resetScoreboard() { scoreLeft = 0; scoreRight = 0; bumpScore("left", 0); }
+    async function updateScoreboard(send = false) {
+      const payload = {
+        left: scoreLeft, right: scoreRight,
+        left_color: document.getElementById("scoreLeftColor").value,
+        right_color: document.getElementById("scoreRightColor").value,
+      };
+      try {
+        const data = await postJson(send ? "/api/scoreboard" : "/api/preview/scoreboard", payload);
+        if (data.frames) playSimFrames(data.frames, 0, data.label);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    // --- Tab 6: Pomodoro ---
+    let pomoPoll = null;
+    async function startPomodoro() {
+      try {
+        const d = await postJson("/api/widget/pomodoro/start", {
+          work_min: Number(document.getElementById("pomoWork").value),
+          break_min: Number(document.getElementById("pomoBreak").value),
+        });
+        document.getElementById("pomoReadout").textContent = `${d.phase.toUpperCase()} ${d.display}`;
+        if (d.frames) playSimFrames(d.frames, 0, d.label);
+        if (pomoPoll) clearInterval(pomoPoll);
+        pomoPoll = setInterval(async () => {
+          const st = await (await fetch("/api/widget/pomodoro/status")).json();
+          document.getElementById("pomoReadout").textContent = `${st.phase.toUpperCase()} ${st.display}`;
+          if (st.frames) playSimFrames(st.frames, 0, st.label);
+          if (!st.running) { clearInterval(pomoPoll); pomoPoll = null; }
+        }, 1000);
+        showToast("Pomodoro started");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+    async function pausePomodoro() {
+      if (pomoPoll) { clearInterval(pomoPoll); pomoPoll = null; }
+      await postJson("/api/widget/pomodoro/pause");
+      logMsg("Pomodoro paused.");
+    }
+    async function resetPomodoro() {
+      if (pomoPoll) { clearInterval(pomoPoll); pomoPoll = null; }
+      const d = await postJson("/api/widget/pomodoro/reset", {
+        work_min: Number(document.getElementById("pomoWork").value),
+        break_min: Number(document.getElementById("pomoBreak").value),
+      });
+      document.getElementById("pomoReadout").textContent = `${d.phase.toUpperCase()} ${d.display}`;
+      if (d.frames) playSimFrames(d.frames, 0, d.label);
+    }
+
+    // --- Tab 6: System Monitor ---
+    let sysmonPoll = null;
+    async function startSysmon() {
+      try {
+        const d = await postJson("/api/widget/sysmon/start");
+        document.getElementById("sysmonReadout").textContent = `CPU ${d.cpu}% | RAM ${d.ram}%`;
+        if (d.frames) playSimFrames(d.frames, 0, d.label);
+        if (sysmonPoll) clearInterval(sysmonPoll);
+        sysmonPoll = setInterval(async () => {
+          const st = await (await fetch("/api/widget/sysmon/status")).json();
+          document.getElementById("sysmonReadout").textContent = `CPU ${st.cpu}% | RAM ${st.ram}%`;
+          if (st.frames) playSimFrames(st.frames, 0, st.label);
+          if (!st.running) { clearInterval(sysmonPoll); sysmonPoll = null; }
+        }, 2000);
+        showToast("System Monitor started");
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+    async function stopSysmon() {
+      if (sysmonPoll) { clearInterval(sysmonPoll); sysmonPoll = null; }
+      await postJson("/api/widget/sysmon/stop");
+      logMsg("System Monitor stopped.");
+    }
+
+    // --- Tab 6: Weather & Temporary Alerts ---
+    async function fetchWeather(send) {
+      try {
+        const d = await postJson("/api/widget/weather", {
+          city: document.getElementById("weatherCity").value,
+          color: document.getElementById("weatherColor").value,
+          send,
+        });
+        playSimFrames(d.frames, d.delay_ms, d.label);
+        logMsg(`Weather: ${d.weather}`);
+        if (send) showToast(`Weather sent: ${d.weather}`);
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+    async function sendNotify() {
+      try {
+        const d = await postJson("/api/notify", {
+          text: document.getElementById("notifyText").value,
+          color: document.getElementById("notifyColor").value,
+          duration: Number(document.getElementById("notifySec").value),
+          scroll: true,
+        });
+        playSimFrames(d.frames, d.delay_ms, d.label);
+        showToast(`Flashing alert for ${d.duration}s`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 

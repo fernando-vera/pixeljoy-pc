@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import io
+import json
 import random
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -29,9 +31,21 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
         return default
 
 
-def load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
-    """Load Pillow's default scalable font clamped to a safe minimum size."""
+def load_font(size: int, style: str = "pixel") -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    """Load a scalable font ('pixel', 'bold', or 'smooth') clamped to a safe minimum size."""
     sz = max(4, size)
+    if style == "bold":
+        for fname in ("arialbd.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf"):
+            try:
+                return ImageFont.truetype(fname, sz)
+            except OSError:
+                continue
+    elif style == "smooth":
+        for fname in ("arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(fname, sz)
+            except OSError:
+                continue
     try:
         return ImageFont.load_default(size=sz)
     except TypeError:
@@ -56,10 +70,11 @@ def draw_crisp_text(
     msg: str,
     font: ImageFont.ImageFont | ImageFont.FreeTypeFont,
     color: tuple[int, int, int],
+    smooth: bool = False,
 ) -> None:
-    """Draw 1-bit monochrome hint-aligned text so LED pixels stay sharp."""
+    """Draw 1-bit monochrome hint-aligned text (or smooth anti-aliased text)."""
     d = ImageDraw.Draw(img)
-    d.fontmode = "1"
+    d.fontmode = "L" if smooth else "1"
     d.text(pos, msg, fill=color, font=font)
 
 
@@ -157,6 +172,7 @@ class TextRequest:
     font_size: int = 11
     auto_fit: bool = True
     speed: int = 40
+    font_style: str = "pixel"  # "pixel" | "bold" | "smooth"
 
 
 class TextEffect(ABC):
@@ -169,33 +185,35 @@ class TextEffect(ABC):
         """Render a TextRequest into a DisplayFrameSet."""
 
     @staticmethod
-    def _measure(msg: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont) -> tuple[int, int, int, int]:
+    def _measure(msg: str, font: ImageFont.ImageFont | ImageFont.FreeTypeFont, smooth: bool = False) -> tuple[int, int, int, int]:
         probe = Image.new("RGB", (1, 1))
         d = ImageDraw.Draw(probe)
-        d.fontmode = "1"
+        d.fontmode = "L" if smooth else "1"
         return d.textbbox((0, 0), msg, font=font)
 
     @classmethod
     def _pick_height_font(cls, msg: str, req: TextRequest) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+        smooth = req.font_style == "smooth"
         if not req.auto_fit:
-            return load_font(min(req.height, req.font_size))
+            return load_font(min(req.height, req.font_size), req.font_style)
         for sz in range(req.height, 7, -1):
-            cand = load_font(sz)
-            b = cls._measure(msg, cand)
+            cand = load_font(sz, req.font_style)
+            b = cls._measure(msg, cand, smooth)
             if (b[3] - b[1]) <= req.height - 2:
                 return cand
-        return load_font(min(req.height, 11))
+        return load_font(min(req.height, 11), req.font_style)
 
     @classmethod
     def _render_static_image(cls, req: TextRequest) -> Image.Image:
         img = Image.new("RGB", (req.width, req.height), req.bg_color)
         msg = req.text or " "
+        smooth = req.font_style == "smooth"
 
         if req.auto_fit:
             chosen_font = None
             for sz in range(req.height, 9, -1):
-                cand = load_font(sz)
-                b = cls._measure(msg, cand)
+                cand = load_font(sz, req.font_style)
+                b = cls._measure(msg, cand, smooth)
                 if (b[2] - b[0]) <= req.width - 2 and (b[3] - b[1]) <= req.height:
                     chosen_font = cand
                     break
@@ -204,46 +222,46 @@ class TextEffect(ABC):
             if lines is not None:
                 l1, l2 = lines
                 line_max_h = max(6, req.height // 2)
-                two_font = load_font(6)
+                two_font = load_font(6, req.font_style)
                 for sz in range(line_max_h + 1, 5, -1):
-                    cand = load_font(sz)
-                    b1 = cls._measure(l1, cand)
-                    b2 = cls._measure(l2, cand)
+                    cand = load_font(sz, req.font_style)
+                    b1 = cls._measure(l1, cand, smooth)
+                    b2 = cls._measure(l2, cand, smooth)
                     if max(b1[2] - b1[0], b2[2] - b2[0]) <= req.width - 2 and (
                         b1[3] - b1[1] + b2[3] - b2[1]
                     ) <= req.height - 1:
                         two_font = cand
                         break
-                b1 = cls._measure(l1, two_font)
-                b2 = cls._measure(l2, two_font)
+                b1 = cls._measure(l1, two_font, smooth)
+                b2 = cls._measure(l2, two_font, smooth)
                 h1, h2 = b1[3] - b1[1], b2[3] - b2[1]
                 top_pad = max(0, (req.height - (h1 + h2 + 1)) // 2)
-                draw_crisp_text(img, ((req.width - (b1[2] - b1[0])) // 2 - b1[0], top_pad - b1[1]), l1, two_font, req.color)
-                draw_crisp_text(img, ((req.width - (b2[2] - b2[0])) // 2 - b2[0], top_pad + h1 + 1 - b2[1]), l2, two_font, req.color)
+                draw_crisp_text(img, ((req.width - (b1[2] - b1[0])) // 2 - b1[0], top_pad - b1[1]), l1, two_font, req.color, smooth)
+                draw_crisp_text(img, ((req.width - (b2[2] - b2[0])) // 2 - b2[0], top_pad + h1 + 1 - b2[1]), l2, two_font, req.color, smooth)
                 return img
 
             if chosen_font is None:
                 for sz in range(9, 3, -1):
-                    cand = load_font(sz)
-                    b = cls._measure(msg, cand)
+                    cand = load_font(sz, req.font_style)
+                    b = cls._measure(msg, cand, smooth)
                     if (b[2] - b[0]) <= req.width - 2 and (b[3] - b[1]) <= req.height:
                         chosen_font = cand
                         break
-            font = chosen_font or load_font(6)
+            font = chosen_font or load_font(6, req.font_style)
         else:
-            font = load_font(min(req.height, req.font_size))
+            font = load_font(min(req.height, req.font_size), req.font_style)
 
-        bbox = cls._measure(msg, font)
+        bbox = cls._measure(msg, font, smooth)
         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         if tw > req.width and req.auto_fit:
             wide = Image.new("RGB", (tw + 2, req.height), req.bg_color)
             wy = (req.height - th) // 2 - bbox[1]
-            draw_crisp_text(wide, (1 - bbox[0], wy), msg, font, req.color)
+            draw_crisp_text(wide, (1 - bbox[0], wy), msg, font, req.color, smooth)
             return wide.resize((req.width, req.height), Image.Resampling.BILINEAR)
 
         x = (req.width - tw) // 2 - bbox[0]
         y = (req.height - th) // 2 - bbox[1]
-        draw_crisp_text(img, (x, y), msg, font, req.color)
+        draw_crisp_text(img, (x, y), msg, font, req.color, smooth)
         return img
 
 
@@ -268,13 +286,14 @@ class ScrollTextEffect(TextEffect):
         msg = req.text or " "
 
         if self.direction in ("left", "right"):
+            smooth = req.font_style == "smooth"
             font = self._pick_height_font(msg, req)
-            bbox = self._measure(msg, font)
+            bbox = self._measure(msg, font, smooth)
             tw, th = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
             gap = max(16, req.width // 2)
             strip_w = tw + gap
             strip = Image.new("RGB", (strip_w, req.height), req.bg_color)
-            draw_crisp_text(strip, (-bbox[0], (req.height - th) // 2 - bbox[1]), msg, font, req.color)
+            draw_crisp_text(strip, (-bbox[0], (req.height - th) // 2 - bbox[1]), msg, font, req.color, smooth)
 
             step = 2 if strip_w > 24 else 1
             offsets = list(range(0, strip_w, step))
@@ -411,8 +430,69 @@ def grids_to_frame_set(
     return DisplayFrameSet(frames=frames, delay_ms=delay_ms, speed=speed, label="Draw Animation")
 
 
+def render_scoreboard_frame(
+    left_score: int,
+    right_score: int,
+    logical_w: int,
+    logical_h: int,
+    left_color: tuple[int, int, int] = (56, 189, 248),
+    right_color: tuple[int, int, int] = (255, 77, 166),
+) -> DisplayFrameSet:
+    """Render a crisp 2-team scoreboard ('04 - 02') onto (logical_w x logical_h)."""
+    img = Image.new("RGB", (logical_w, logical_h), (0, 0, 0))
+    font = load_font(min(logical_h - 2, 13), "pixel")
+    ls = f"{max(0, min(999, int(left_score))):02d}"
+    rs = f"{max(0, min(999, int(right_score))):02d}"
+    sep = "-"
+    probe = ImageDraw.Draw(img)
+    probe.fontmode = "1"
+    bl = probe.textbbox((0, 0), ls, font=font)
+    bs = probe.textbbox((0, 0), sep, font=font)
+    br = probe.textbbox((0, 0), rs, font=font)
+    lw_t, lh_t = bl[2] - bl[0], bl[3] - bl[1]
+    sw_t, sh_t = bs[2] - bs[0], bs[3] - bs[1]
+    rw_t, rh_t = br[2] - br[0], br[3] - br[1]
+    gap = 4
+    total_w = lw_t + gap + sw_t + gap + rw_t
+    start_x = (logical_w - total_w) // 2
+    draw_crisp_text(img, (start_x - bl[0], (logical_h - lh_t) // 2 - bl[1]), ls, font, left_color)
+    draw_crisp_text(img, (start_x + lw_t + gap - bs[0], (logical_h - sh_t) // 2 - bs[1]), sep, font, (160, 175, 200))
+    draw_crisp_text(img, (start_x + lw_t + gap + sw_t + gap - br[0], (logical_h - rh_t) // 2 - br[1]), rs, font, right_color)
+    return DisplayFrameSet(frames=[img], delay_ms=0, label=f"Scoreboard {ls} - {rs}")
+
+
+def render_spectrum_frame(
+    bars: list[float],
+    logical_w: int,
+    logical_h: int,
+) -> DisplayFrameSet:
+    """Render live normalized audio FFT bars (0.0..1.0) onto (logical_w x logical_h)."""
+    img = Image.new("RGB", (logical_w, logical_h), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    count = max(1, len(bars))
+    stride = max(2, logical_w // count)
+    bar_w = max(1, stride - 1)
+    for i, raw in enumerate(bars):
+        x0 = i * stride
+        if x0 >= logical_w:
+            break
+        x1 = min(logical_w - 1, x0 + bar_w - 1)
+        level = max(0.0, min(1.0, float(raw)))
+        bar_h = int(round(level * (logical_h - 1)))
+        for y in range(logical_h - bar_h, logical_h):
+            frac = (logical_h - 1 - y) / max(1, logical_h - 1)
+            col = (255, 60, 40) if frac > 0.72 else (255, 205, 0) if frac > 0.42 else (0, 235, 130)
+            draw.line([(x0, y), (x1, y)], fill=col)
+        if bar_h > 0:
+            peak_y = max(0, logical_h - bar_h - 1)
+            draw.line([(x0, peak_y), (x1, peak_y)], fill=(255, 255, 255))
+    return DisplayFrameSet(frames=[img], delay_ms=0, label="Live Audio Visualizer")
+
+
 class BleController:
     """Manages a persistent PixelJoy BLE session on a dedicated asyncio thread."""
+
+    _STATE_FILE = Path(__file__).resolve().parent / ".pixeljoy_last_device.json"
 
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
@@ -422,6 +502,22 @@ class BleController:
         self._device_info: dict[str, Any] | None = None
         self._last_scan: dict[str, Found] = {}
         self.orientation: int = 0
+        self.last_address: str = self._load_last_address()
+
+    def _load_last_address(self) -> str:
+        try:
+            if self._STATE_FILE.exists():
+                return str(json.loads(self._STATE_FILE.read_text(encoding="utf-8")).get("address", ""))
+        except Exception:
+            pass
+        return ""
+
+    def _save_last_address(self, address: str) -> None:
+        self.last_address = address
+        try:
+            self._STATE_FILE.write_text(json.dumps({"address": address}), encoding="utf-8")
+        except Exception:
+            pass
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
@@ -454,6 +550,7 @@ class BleController:
             "orientation": self.orientation,
             "logical_width": lw,
             "logical_height": lh,
+            "last_address": self.last_address,
             "device": self._device_info if self.connected else None,
         }
 
@@ -466,6 +563,7 @@ class BleController:
         speed: int,
         font_size: int = 11,
         auto_fit: bool = True,
+        font_style: str = "pixel",
     ) -> DisplayFrameSet:
         """Render any text mode through the unified Strategy pipeline."""
         lw, lh = self.logical_size()
@@ -478,6 +576,7 @@ class BleController:
             font_size=font_size,
             auto_fit=auto_fit,
             speed=speed,
+            font_style=font_style,
         )
         return TextEffectFactory.create(font_mode).render(req)
 
@@ -531,6 +630,7 @@ class BleController:
         await pj.connect()
         fw = await pj.firmware_version()
         self._pj = pj
+        self._save_last_address(found.device.address)
         self._device_info = {
             "address": found.device.address,
             "name": found.name,
@@ -608,6 +708,12 @@ class BleController:
     def brightness(self, level: int) -> None:
         self.run(self._brightness(level))
 
+    def ensure_connected(self, address: str = "") -> dict[str, Any] | None:
+        """Auto-connect to the given or last-used address if not already connected."""
+        if self.connected:
+            return self._device_info
+        return self.connect(address or self.last_address)
+
     def show_text(
         self,
         text: str,
@@ -617,9 +723,33 @@ class BleController:
         speed: int,
         font_size: int = 11,
         auto_fit: bool = True,
+        font_style: str = "pixel",
     ) -> None:
-        frame_set = self.render_text_frames(text, color, bg_color, font_mode, speed, font_size, auto_fit)
+        frame_set = self.render_text_frames(text, color, bg_color, font_mode, speed, font_size, auto_fit, font_style)
         self.run(self._send_frame_set(frame_set, colors=32), timeout=30.0)
+
+    def show_scoreboard(
+        self,
+        left_score: int,
+        right_score: int,
+        left_color: tuple[int, int, int] = (56, 189, 248),
+        right_color: tuple[int, int, int] = (255, 77, 166),
+    ) -> DisplayFrameSet:
+        lw, lh = self.logical_size()
+        fs = render_scoreboard_frame(left_score, right_score, lw, lh, left_color, right_color)
+        self.run(self._send_frame_set(fs), timeout=15.0)
+        return fs
+
+    def show_spectrum(self, bars: list[float]) -> DisplayFrameSet:
+        lw, lh = self.logical_size()
+        fs = render_spectrum_frame(bars, lw, lh)
+        if self.connected:
+            self.run(self._send_frame_set(fs), timeout=10.0)
+        return fs
+
+    def resume_carousel(self) -> int:
+        items = self.run(self._require_panel().resume_carousel(), timeout=15.0)
+        return len(items)
 
     def show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         self.run(self._show_clock(style, h24, date, color))

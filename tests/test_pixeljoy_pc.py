@@ -20,6 +20,7 @@ import controller as C
 import mcp_server
 from presets import PresetEffectFactory
 from runners import ScenePlayer, TimerRunner, format_mmss
+from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, render_sysmon_frame
 
 
 class TestHelpers(unittest.TestCase):
@@ -314,6 +315,104 @@ class TestPresetsAnimationTimerAndScenes(unittest.TestCase):
         self.assertEqual(client.post("/api/scene/play", json={"items": [{"type": "preset", "label": "Fire", "duration": 2, "params": {"preset_id": "fire"}}]}).status_code, 200)
         self.assertEqual(client.get("/api/scene/status").status_code, 200)
         self.assertEqual(client.post("/api/scene/stop").status_code, 200)
+
+
+class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
+    def test_font_styles_render_cleanly(self) -> None:
+        for style in ("pixel", "bold", "smooth"):
+            req = C.TextRequest(text="HI!", width=64, height=16, font_style=style)
+            fs = C.StaticTextEffect().render(req)
+            self.assertEqual(fs.frames[0].size, (64, 16))
+
+    def test_scoreboard_and_spectrum_renderers(self) -> None:
+        sb = C.render_scoreboard_frame(4, 2, 64, 16)
+        self.assertEqual(sb.frames[0].size, (64, 16))
+        sp = C.render_spectrum_frame([0.1, 0.5, 0.9, 0.3] * 4, 64, 16)
+        self.assertEqual(sp.frames[0].size, (64, 16))
+
+    def test_sysmon_pomodoro_and_notifier(self) -> None:
+        ble = C.BleController()
+        fs_sm = render_sysmon_frame(42, 68, 64, 16)
+        self.assertEqual(fs_sm.frames[0].size, (64, 16))
+
+        sm = SystemMonitorRunner(ble)
+        st = sm.start()
+        self.assertTrue(st["running"])
+        self.assertFalse(sm.stop()["running"])
+
+        pomo = PomodoroRunner(ble)
+        pst = pomo.start(work_min=20, break_min=5)
+        self.assertTrue(pst["running"])
+        self.assertEqual(pst["phase"], "focus")
+        self.assertEqual(pomo.render_current_frame().frames[0].size, (64, 16))
+        self.assertFalse(pomo.pause()["running"])
+        self.assertEqual(pomo.reset(work_min=25)["display"], "25:00")
+
+        nm = NotificationManager(ble)
+        started = []
+        fs_n = nm.notify("TEST ALERT", duration=5.0, on_start=lambda: started.append(True))
+        self.assertEqual(started, [True])
+        self.assertGreaterEqual(len(fs_n.frames), 1)
+        if nm._timer:
+            nm._timer.cancel()
+
+    def test_widget_and_export_flask_endpoints(self) -> None:
+        client = web_app.app.test_client()
+        # Export GIF
+        exp = client.post("/api/animation/export", json={"frames": [[[[255, 0, 0]]], [[[0, 255, 0]]]], "speed": 50})
+        self.assertEqual(exp.status_code, 200)
+        self.assertEqual(exp.mimetype, "image/gif")
+        self.assertTrue(exp.data.startswith(b"GIF8"))
+
+        # Scoreboard & Audio
+        self.assertEqual(client.post("/api/preview/scoreboard", json={"left": 3, "right": 5}).status_code, 200)
+        self.assertEqual(client.post("/api/audio-frame", json={"bars": [0.2, 0.8, 0.5, 0.9]}).status_code, 200)
+
+        # SysMon & Pomodoro
+        self.assertEqual(client.post("/api/widget/sysmon/start").status_code, 200)
+        self.assertEqual(client.get("/api/widget/sysmon/status").status_code, 200)
+        self.assertEqual(client.post("/api/widget/sysmon/stop").status_code, 200)
+
+        self.assertEqual(client.post("/api/widget/pomodoro/start", json={"work_min": 25, "break_min": 5}).status_code, 200)
+        self.assertEqual(client.get("/api/widget/pomodoro/status").status_code, 200)
+        self.assertEqual(client.post("/api/widget/pomodoro/pause").status_code, 200)
+        self.assertEqual(client.post("/api/widget/pomodoro/reset").status_code, 200)
+
+        # Weather (mocked network) & Notify
+        with patch.object(web_app, "fetch_weather_text", return_value="Seattle: +58F Clear"):
+            wres = client.post("/api/widget/weather", json={"city": "Seattle", "send": False})
+            self.assertEqual(wres.status_code, 200)
+            self.assertEqual(wres.get_json()["weather"], "Seattle: +58F Clear")
+
+        nres = client.post("/api/notify", json={"text": "HELLO!", "duration": 2})
+        self.assertEqual(nres.status_code, 200)
+        if web_app.notifier._timer:
+            web_app.notifier._timer.cancel()
+
+        with patch.object(web_app, "_auto_connect_if_needed"), \
+             patch.object(web_app.ble, "resume_carousel", return_value=3):
+            cres = client.post("/api/carousel/resume")
+            self.assertEqual(cres.status_code, 200)
+            self.assertEqual(cres.get_json()["items"], 3)
+
+    def test_new_mcp_widget_tools(self) -> None:
+        with patch.object(mcp_server, "_ensure_connected"), \
+             patch.object(mcp_server.ble, "show_scoreboard") as m_sb, \
+             patch.object(mcp_server.ble, "resume_carousel", return_value=2), \
+             patch.object(mcp_server.ble, "show_text") as m_txt, \
+             patch.object(mcp_server, "fetch_weather_text", return_value="Seattle: +60F Sunny"):
+            self.assertTrue(mcp_server.set_scoreboard(5, 3)["ok"])
+            self.assertEqual(mcp_server.resume_onboard_carousel()["items"], 2)
+            self.assertTrue(mcp_server.show_weather("Seattle")["ok"])
+            self.assertTrue(mcp_server.start_pomodoro(25, 5)["running"])
+            self.assertFalse(mcp_server.stop_pomodoro()["running"])
+            self.assertTrue(mcp_server.start_sysmon()["running"])
+            self.assertFalse(mcp_server.stop_sysmon()["running"])
+            self.assertTrue(mcp_server.notify("PING", duration=2)["ok"])
+            if mcp_server.notifier._timer:
+                mcp_server.notifier._timer.cancel()
+            m_sb.assert_called_once()
+            m_txt.assert_called_once()
 
 
 if __name__ == "__main__":

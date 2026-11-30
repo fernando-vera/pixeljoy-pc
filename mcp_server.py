@@ -9,11 +9,15 @@ from mcp.server.mcpserver import MCPServer
 from controller import BleController, parse_hex_color
 from presets import PresetEffectFactory
 from runners import ScenePlayer, TimerRunner
+from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, fetch_weather_text
 
 mcp = MCPServer("pixeljoy-pc")
 ble = BleController()
 timer_runner = TimerRunner(ble)
 scene_player = ScenePlayer(ble)
+sysmon_runner = SystemMonitorRunner(ble)
+pomodoro_runner = PomodoroRunner(ble)
+notifier = NotificationManager(ble)
 
 
 def _ensure_connected() -> None:
@@ -179,6 +183,75 @@ def play_scene(items: list[dict[str, Any]], loop: bool = True) -> dict[str, Any]
 def stop_scene() -> dict[str, Any]:
     """Stop the currently playing scene playlist."""
     return {"ok": True, **scene_player.stop()}
+
+
+@mcp.tool()
+def notify(text: str, color: str = "#ffcc00", duration: float = 8.0, scroll: bool = True) -> dict[str, Any]:
+    """Flash a temporary alert message on the panel for `duration` seconds."""
+    _ensure_connected()
+    notifier.notify(text, color=color, duration=duration, scroll=scroll)
+    return {"ok": True, "text": text, "duration": duration}
+
+
+@mcp.tool()
+def set_scoreboard(
+    left_score: int,
+    right_score: int,
+    left_color: str = "#38bdf8",
+    right_color: str = "#ff4da6",
+) -> dict[str, Any]:
+    """Display a 2-team scoreboard (e.g., 04 - 02) on the panel."""
+    _ensure_connected()
+    ble.show_scoreboard(
+        left_score,
+        right_score,
+        parse_hex_color(left_color, (56, 189, 248)),
+        parse_hex_color(right_color, (255, 77, 166)),
+    )
+    return {"ok": True, "left": left_score, "right": right_score}
+
+
+@mcp.tool()
+def resume_onboard_carousel() -> dict[str, Any]:
+    """Resume the panel's onboard saved flash carousel."""
+    _ensure_connected()
+    count = ble.resume_carousel()
+    return {"ok": True, "items": count}
+
+
+@mcp.tool()
+def start_pomodoro(work_min: int = 25, break_min: int = 5) -> dict[str, Any]:
+    """Start a Pomodoro focus/break cycle on the panel."""
+    _ensure_connected()
+    return {"ok": True, **pomodoro_runner.start(work_min=work_min, break_min=break_min)}
+
+
+@mcp.tool()
+def stop_pomodoro() -> dict[str, Any]:
+    """Pause the Pomodoro timer."""
+    return {"ok": True, **pomodoro_runner.pause()}
+
+
+@mcp.tool()
+def start_sysmon() -> dict[str, Any]:
+    """Start the live PC CPU & RAM system monitor on the panel."""
+    _ensure_connected()
+    return {"ok": True, **sysmon_runner.start()}
+
+
+@mcp.tool()
+def stop_sysmon() -> dict[str, Any]:
+    """Stop the live PC CPU & RAM system monitor."""
+    return {"ok": True, **sysmon_runner.stop()}
+
+
+@mcp.tool()
+def show_weather(city: str = "Seattle", color: str = "#38bdf8") -> dict[str, Any]:
+    """Fetch live weather for `city` and scroll it on the panel."""
+    _ensure_connected()
+    weather = fetch_weather_text(city)
+    ble.show_text(weather, parse_hex_color(color, (56, 189, 248)), None, font_mode=1, speed=40, auto_fit=True)
+    return {"ok": True, "weather": weather}
 
 
 if __name__ == "__main__":

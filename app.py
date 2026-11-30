@@ -8,14 +8,20 @@ import webbrowser
 
 from flask import Flask, Response, jsonify, render_template, request
 
-from controller import BleController, parse_hex_color
+from controller import BleController, grids_to_frame_set, parse_hex_color, render_scoreboard_frame
 from presets import PresetEffectFactory
 from runners import ScenePlayer, TimerRunner
+from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, fetch_weather_text
 
 app = Flask(__name__)
 ble = BleController()
 timer_runner = TimerRunner(ble)
 scene_player = ScenePlayer(ble)
+sysmon_runner = SystemMonitorRunner(ble)
+pomodoro_runner = PomodoroRunner(ble)
+notifier = NotificationManager(ble)
+
+_PRESET_THUMB_CACHE: dict[str, bytes] = {}
 
 
 def _stop_background_shows() -> None:
@@ -23,6 +29,15 @@ def _stop_background_shows() -> None:
         timer_runner.pause()
     if scene_player.playing:
         scene_player.stop()
+    if sysmon_runner.running:
+        sysmon_runner.stop()
+    if pomodoro_runner.running:
+        pomodoro_runner.pause()
+
+
+def _auto_connect_if_needed() -> None:
+    if not ble.connected and ble.last_address:
+        ble.ensure_connected()
 
 
 def api_error(exc: Exception, code: int = 400):
@@ -42,6 +57,8 @@ def api_status():
             **ble.status(),
             "timer": timer_runner.status(),
             "scene": scene_player.status(),
+            "sysmon": sysmon_runner.status(),
+            "pomodoro": pomodoro_runner.status(),
         }
     )
 
@@ -60,7 +77,7 @@ def api_scan():
 @app.post("/api/connect")
 def api_connect():
     body = request.get_json(silent=True) or {}
-    address = (body.get("address") or "").strip()
+    address = (body.get("address") or "").strip() or ble.last_address
     if not address:
         return api_error(ValueError("Missing device address"))
     try:
@@ -85,6 +102,7 @@ def api_power():
     body = request.get_json(silent=True) or {}
     on = bool(body.get("on", True))
     try:
+        _auto_connect_if_needed()
         ble.power(on)
         return jsonify({"ok": True})
     except Exception as exc:
@@ -96,6 +114,7 @@ def api_brightness():
     body = request.get_json(silent=True) or {}
     level = int(body.get("level", 50))
     try:
+        _auto_connect_if_needed()
         ble.brightness(level)
         return jsonify({"ok": True})
     except Exception as exc:
@@ -114,6 +133,17 @@ def api_orientation():
         return api_error(exc)
 
 
+@app.post("/api/carousel/resume")
+def api_carousel_resume():
+    _stop_background_shows()
+    try:
+        _auto_connect_if_needed()
+        count = ble.resume_carousel()
+        return jsonify({"ok": True, "items": count})
+    except Exception as exc:
+        return api_error(exc)
+
+
 @app.post("/api/preview/text")
 def api_preview_text():
     body = request.get_json(silent=True) or {}
@@ -125,7 +155,8 @@ def api_preview_text():
     speed = int(body.get("speed", 40))
     font_size = int(body.get("font_size", 11))
     auto_fit = bool(body.get("auto_fit", False))
-    frame_set = ble.render_text_frames(text, color, bg_color, font_mode, speed, font_size, auto_fit)
+    font_style = str(body.get("font_style", "pixel"))
+    frame_set = ble.render_text_frames(text, color, bg_color, font_mode, speed, font_size, auto_fit, font_style)
     return jsonify({"ok": True, **frame_set.to_preview_payload()})
 
 
@@ -141,7 +172,9 @@ def api_text():
     speed = int(body.get("speed", 50))
     font_size = int(body.get("font_size", 11))
     auto_fit = bool(body.get("auto_fit", False))
+    font_style = str(body.get("font_style", "pixel"))
     try:
+        _auto_connect_if_needed()
         ble.show_text(
             text=text,
             color=color,
@@ -150,6 +183,7 @@ def api_text():
             speed=speed,
             font_size=font_size,
             auto_fit=auto_fit,
+            font_style=font_style,
         )
         return jsonify({"ok": True})
     except Exception as exc:
@@ -165,6 +199,7 @@ def api_clock():
     date = bool(body.get("date", False))
     color = parse_hex_color(body.get("color", "#ffffff"))
     try:
+        _auto_connect_if_needed()
         ble.show_clock(style, h24, date, color)
         return jsonify({"ok": True})
     except Exception as exc:
@@ -179,6 +214,7 @@ def api_pixels():
     if not isinstance(grid, list):
         return api_error(ValueError("Missing pixel grid"))
     try:
+        _auto_connect_if_needed()
         ble.show_pixels(grid)
         return jsonify({"ok": True})
     except Exception as exc:
@@ -195,8 +231,30 @@ def api_animation():
     speed = int(body.get("speed", 50))
     bounce = bool(body.get("bounce", False))
     try:
+        _auto_connect_if_needed()
         ble.show_animation(frames, speed=speed, bounce=bounce)
         return jsonify({"ok": True, "frames": len(frames)})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/animation/export")
+def api_animation_export():
+    body = request.get_json(silent=True) or {}
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames:
+        return api_error(ValueError("Missing animation frames"))
+    speed = int(body.get("speed", 50))
+    bounce = bool(body.get("bounce", False))
+    try:
+        lw, lh = ble.logical_size()
+        fs = grids_to_frame_set(frames, lw, lh, speed=speed, bounce=bounce)
+        gif_bytes, _ = fs.to_gif_bytes(orientation=0, colors=64)
+        return Response(
+            gif_bytes,
+            mimetype="image/gif",
+            headers={"Content-Disposition": 'attachment; filename="pixeljoy-sprite.gif"'},
+        )
     except Exception as exc:
         return api_error(exc)
 
@@ -209,6 +267,7 @@ def api_image():
     f = request.files["file"]
     fit = request.form.get("fit", "contain")
     try:
+        _auto_connect_if_needed()
         ble.show_image(f.read(), f.filename or "img.png", fit)
         return jsonify({"ok": True})
     except Exception as exc:
@@ -222,6 +281,7 @@ def api_image_pan():
         return api_error(ValueError("Missing image file"))
     f = request.files["file"]
     try:
+        _auto_connect_if_needed()
         start_rect = tuple(float(v) for v in json.loads(request.form["start_rect"]))
         end_rect = tuple(float(v) for v in json.loads(request.form["end_rect"]))
         if len(start_rect) != 4 or len(end_rect) != 4:
@@ -241,9 +301,6 @@ def api_image_pan():
 @app.get("/api/presets")
 def api_list_presets():
     return jsonify({"ok": True, "presets": PresetEffectFactory.list_presets()})
-
-
-_PRESET_THUMB_CACHE: dict[str, bytes] = {}
 
 
 @app.get("/api/preset/<preset_id>/thumb.gif")
@@ -278,6 +335,7 @@ def api_send_preset():
     preset_id = str(body.get("preset_id", "matrix"))
     speed = int(body.get("speed", 50))
     try:
+        _auto_connect_if_needed()
         lw, lh = ble.logical_size()
         fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
         ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
@@ -298,6 +356,10 @@ def api_timer_status():
 def api_timer_start():
     if scene_player.playing:
         scene_player.stop()
+    if sysmon_runner.running:
+        sysmon_runner.stop()
+    if pomodoro_runner.running:
+        pomodoro_runner.pause()
     body = request.get_json(silent=True) or {}
     mode = str(body.get("mode", "countdown"))
     seconds = body.get("seconds")
@@ -330,8 +392,7 @@ def api_scene_status():
 
 @app.post("/api/scene/play")
 def api_scene_play():
-    if timer_runner.running:
-        timer_runner.pause()
+    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     items = body.get("items") or []
     loop = bool(body.get("loop", True))
@@ -346,6 +407,153 @@ def api_scene_play():
 def api_scene_stop():
     st = scene_player.stop()
     return jsonify({"ok": True, **st})
+
+
+# --- Scoreboard, Audio Visualizer, Live Widgets & Temporary Notifications ---
+
+
+@app.post("/api/preview/scoreboard")
+def api_preview_scoreboard():
+    body = request.get_json(silent=True) or {}
+    lw, lh = ble.logical_size()
+    fs = render_scoreboard_frame(
+        int(body.get("left", 0)),
+        int(body.get("right", 0)),
+        lw,
+        lh,
+        parse_hex_color(body.get("left_color", "#38bdf8")),
+        parse_hex_color(body.get("right_color", "#ff4da6")),
+    )
+    return jsonify({"ok": True, **fs.to_preview_payload()})
+
+
+@app.post("/api/scoreboard")
+def api_scoreboard():
+    _stop_background_shows()
+    body = request.get_json(silent=True) or {}
+    try:
+        _auto_connect_if_needed()
+        fs = ble.show_scoreboard(
+            int(body.get("left", 0)),
+            int(body.get("right", 0)),
+            parse_hex_color(body.get("left_color", "#38bdf8")),
+            parse_hex_color(body.get("right_color", "#ff4da6")),
+        )
+        return jsonify({"ok": True, **fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/audio-frame")
+def api_audio_frame():
+    body = request.get_json(silent=True) or {}
+    bars = body.get("bars") or []
+    try:
+        fs = ble.show_spectrum(bars)
+        return jsonify({"ok": True, **fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.post("/api/notify")
+def api_notify():
+    body = request.get_json(silent=True) or {}
+    text = str(body.get("text", "ALERT!"))
+    color = str(body.get("color", "#ffcc00"))
+    duration = float(body.get("duration", 8.0))
+    scroll = bool(body.get("scroll", True))
+
+    resume_scene_items = list(scene_player.items) if scene_player.playing else None
+    resume_scene_loop = scene_player.loop
+    resume_sysmon = sysmon_runner.running
+
+    def _on_start() -> None:
+        if scene_player.playing:
+            scene_player.stop()
+        if sysmon_runner.running:
+            sysmon_runner.stop()
+
+    def _on_done() -> None:
+        if resume_scene_items:
+            try:
+                scene_player.play(resume_scene_items, loop=resume_scene_loop)
+            except Exception:
+                pass
+        elif resume_sysmon:
+            sysmon_runner.start()
+
+    try:
+        fs = notifier.notify(text, color=color, duration=duration, scroll=scroll, on_start=_on_start, on_done=_on_done)
+        return jsonify({"ok": True, "text": text, "duration": duration, **fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc)
+
+
+@app.get("/api/widget/sysmon/status")
+def api_sysmon_status():
+    return jsonify({"ok": True, **sysmon_runner.status(), **sysmon_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/widget/sysmon/start")
+def api_sysmon_start():
+    _stop_background_shows()
+    st = sysmon_runner.start()
+    return jsonify({"ok": True, **st, **sysmon_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/widget/sysmon/stop")
+def api_sysmon_stop():
+    return jsonify({"ok": True, **sysmon_runner.stop()})
+
+
+@app.get("/api/widget/pomodoro/status")
+def api_pomodoro_status():
+    return jsonify({"ok": True, **pomodoro_runner.status(), **pomodoro_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/widget/pomodoro/start")
+def api_pomodoro_start():
+    _stop_background_shows()
+    body = request.get_json(silent=True) or {}
+    st = pomodoro_runner.start(
+        work_min=int(body["work_min"]) if "work_min" in body else None,
+        break_min=int(body["break_min"]) if "break_min" in body else None,
+    )
+    return jsonify({"ok": True, **st, **pomodoro_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/widget/pomodoro/pause")
+def api_pomodoro_pause():
+    return jsonify({"ok": True, **pomodoro_runner.pause()})
+
+
+@app.post("/api/widget/pomodoro/reset")
+def api_pomodoro_reset():
+    body = request.get_json(silent=True) or {}
+    st = pomodoro_runner.reset(
+        work_min=int(body["work_min"]) if "work_min" in body else None,
+        break_min=int(body["break_min"]) if "break_min" in body else None,
+    )
+    return jsonify({"ok": True, **st, **pomodoro_runner.render_current_frame().to_preview_payload()})
+
+
+@app.post("/api/widget/weather")
+def api_weather():
+    body = request.get_json(silent=True) or {}
+    city = str(body.get("city", "Seattle"))
+    color = parse_hex_color(body.get("color", "#38bdf8"))
+    send = bool(body.get("send", False))
+    try:
+        weather_text = fetch_weather_text(city)
+        fs = ble.render_text_frames(weather_text, color, (0, 0, 0), font_mode=1, speed=40, auto_fit=True)
+        fs.label = f"Weather: {weather_text}"
+        if send:
+            _stop_background_shows()
+            _auto_connect_if_needed()
+            ble.run(ble._send_frame_set(fs, colors=32), timeout=25.0)
+        return jsonify({"ok": True, "weather": weather_text, **fs.to_preview_payload()})
+    except Exception as exc:
+        return api_error(exc, 502)
 
 
 if __name__ == "__main__":
