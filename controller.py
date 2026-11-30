@@ -29,8 +29,14 @@ def parse_hex_color(value: str, default: tuple[int, int, int] = (255, 255, 255))
 
 
 def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
+    sz = max(4, size)
+    for fname in ("arial.ttf", "segoeui.ttf", "DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(fname, sz)
+        except OSError:
+            continue
     try:
-        return ImageFont.load_default(size=max(4, size))
+        return ImageFont.load_default(size=sz)
     except TypeError:
         return ImageFont.load_default()
 
@@ -57,7 +63,7 @@ def _draw_crisp_text(
     """Draw text with a crisp alpha threshold so thin 1px strokes (like '!') stay sharp on LEDs."""
     mask = Image.new("L", img.size, 0)
     ImageDraw.Draw(mask).text(pos, msg, fill=255, font=font)
-    mask = mask.point(lambda v: 255 if v >= 70 else 0)
+    mask = mask.point(lambda v: 255 if v >= 128 else 0)
     fg = Image.new("RGB", img.size, color)
     img.paste(fg, (0, 0), mask)
 
