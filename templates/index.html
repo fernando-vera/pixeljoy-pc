@@ -405,8 +405,8 @@
             <button class="secondary icon-only" onclick="moveCurrentFrame(1)" title="Move Frame Right">→</button>
             <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
             <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
-            <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;"></label>
-            <label><input id="animBounce" type="checkbox"> Bounce</label>
+            <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;" oninput="refreshAnimPreviewSpeed()"></label>
+            <label><input id="animBounce" type="checkbox" onchange="refreshAnimPreviewSpeed()"> Bounce</label>
           </div>
           <div id="timeline" class="timeline"></div>
         </div>
@@ -1170,10 +1170,17 @@
       let seq = [...animFrames];
       if (bounce && seq.length > 2) seq = seq.concat(seq.slice(1, -1).reverse());
       const delayMs = Math.round(160 - (Math.max(0, Math.min(100, speed)) / 100) * 130);
+      const fps = (1000 / Math.max(20, delayMs)).toFixed(1);
       animPreviewPlaying = true;
       btn.classList.add("active");
       btn.innerHTML = '<svg class="ic"><use href="#ic-pause"/></svg> Pause';
-      playSimFrames(seq, delayMs, `Draw Animation (${animFrames.length} frames)`);
+      playSimFrames(seq, delayMs, `Draw Animation (${animFrames.length}f · ${fps} fps)`);
+    }
+
+    function refreshAnimPreviewSpeed() {
+      if (!animPreviewPlaying) return;
+      animPreviewPlaying = false;
+      toggleAnimPreview();
     }
 
     async function sendPixels() {
