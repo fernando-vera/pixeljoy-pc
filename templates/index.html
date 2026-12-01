@@ -166,6 +166,30 @@
     #activityPill.busy { display: inline-flex; border-color: var(--accent); color: var(--accent); }
     #activityPill.ok { display: inline-flex; border-color: var(--ok); color: #4ade80; }
     #activityPill.err { display: inline-flex; border-color: var(--err); color: #f87171; }
+    details.drawer {
+      margin-top: 10px; border: 1px solid var(--border); border-radius: 10px;
+      background: var(--panel2); padding: 8px 12px;
+    }
+    details.drawer > summary {
+      cursor: pointer; font-size: 0.82rem; font-weight: 600; color: var(--muted);
+      list-style: none; display: flex; align-items: center; gap: 6px; user-select: none;
+    }
+    details.drawer > summary::-webkit-details-marker { display: none; }
+    details.drawer > summary::before { content: "▸"; color: var(--accent); transition: transform 0.15s; display: inline-block; }
+    details.drawer[open] > summary::before { transform: rotate(90deg); }
+    details.drawer[open] > summary { color: var(--text); margin-bottom: 10px; }
+    .mini-lib-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px;
+    }
+    .mini-lib-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px; cursor: pointer; display: grid; gap: 4px; transition: border-color 0.15s;
+    }
+    .mini-lib-card:hover { border-color: var(--accent); }
+    .mini-lib-card img {
+      width: 100%; height: 34px; object-fit: contain; image-rendering: pixelated;
+      background: #000; border-radius: 5px; border: 1px solid #222;
+    }
 
     /* Dedicated Full-Screen Phone Draw Mode (Procreate-style: max canvas, compact floating dock) */
     #phoneDrawOverlay {
@@ -429,51 +453,59 @@
           <div id="timeline" class="timeline"></div>
         </div>
 
-        <div class="row" style="margin-top: 12px;">
-          <button class="secondary" onclick="sendPixels(this)" title="Send only the currently selected frame to the LED panel"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
-          <button onclick="sendAnimation(this)" title="Send all frames as a looping GIF to the LED panel"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
-          <button class="success" onclick="addDrawToScene()" title="Add this drawing or animation to your Scene playlist"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
-          <button class="secondary" onclick="exportSpriteGif()" title="Download this animation as a GIF file"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
+        <!-- Primary Actions: Send, Save, Playlist -->
+        <div class="row" style="margin-top: 12px; justify-content: space-between;">
+          <div class="row">
+            <button onclick="sendCurrentEditor(this)" title="Send to the LED panel (sends looping GIF if >1 frames, or single frame if 1 frame)"><svg class="ic"><use href="#ic-send"/></svg> Send to Panel</button>
+            <button class="secondary" onclick="addDrawToScene()" title="Add this drawing or animation to your looping Scene Playlist (see the Scenes tab)"><svg class="ic"><use href="#ic-plus"/></svg> + Playlist</button>
+          </div>
+          <div class="row">
+            <input id="spriteNameInput" type="text" placeholder="Save name (e.g. Squid)..." style="min-width:170px;" />
+            <button class="success" onclick="saveSpriteLocal()" title="Save all frames to My Library (shared across PC, phone, iPad)"><svg class="ic"><use href="#ic-download"/></svg> Save to Library</button>
+          </div>
         </div>
 
-        <!-- 1-Click Script Auto-Animate -->
-        <div class="row" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
-          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>Auto-Animate Drawing:</strong>
-          <select id="autoAnimStyle">
-            <option value="wave" selected>Wave / Ripple (Water &amp; Flags)</option>
-            <option value="shimmer">Shimmer / Sparkle</option>
-            <option value="bounce">Bounce / Bob</option>
-            <option value="scroll_left">Scroll Left</option>
-            <option value="scroll_right">Scroll Right</option>
-            <option value="pulse">Pulse / Breathe</option>
-            <option value="snow">Snow Overlay</option>
-          </select>
-          <button onclick="runAutoAnimate()"><svg class="ic"><use href="#ic-sparkles"/></svg> Auto-Animate</button>
-        </div>
-
-        <!-- AI Generate, AI Animate & Refine (Google default -> Claude fallback) -->
+        <!-- AI Studio (Google -> Claude) -->
         <div class="row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
-          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>AI Studio (Google → Claude):</strong>
-          <input id="aiPromptInput" class="wide" type="text" placeholder="e.g. squid swimming, or follow-up: keep the black eye rings!" />
-          <button id="aiAnimBtn" onclick="runAiAnimation('animate')"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate Drawing</button>
-          <button id="aiRefineBtn" class="success" onclick="runAiAnimation('refine')" disabled title="Edit the last AI animation while keeping context"><svg class="ic"><use href="#ic-sparkles"/></svg> Refine Last AI</button>
-          <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')"><svg class="ic"><use href="#ic-plus"/></svg> AI Generate New</button>
-          <button id="aiResetCtxBtn" class="secondary" onclick="resetAiContext()" style="display:none;padding:6px 9px;" title="Clear AI context">Reset</button>
+          <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>AI Studio:</strong>
+          <input id="aiPromptInput" class="wide" type="text" placeholder="Describe an animation or follow-up edit (e.g. whale fighting squid)..." />
+          <button id="aiAnimBtn" onclick="runAiAnimation('animate')" title="Animate your current drawing or layer an effect onto your current multi-frame sequence"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate</button>
+          <button id="aiRefineBtn" class="success" onclick="runAiAnimation('refine')" style="display:none;" disabled title="Tweak the last AI animation while keeping context"><svg class="ic"><use href="#ic-sparkles"/></svg> Refine</button>
+          <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')" title="Generate a brand-new 16-frame pixel animation from scratch"><svg class="ic"><use href="#ic-plus"/></svg> AI New</button>
+          <button id="aiResetCtxBtn" class="secondary" onclick="resetAiContext()" style="display:none;padding:6px 9px;" title="Clear AI conversation context">Reset</button>
         </div>
-        <div id="aiStatusLine" class="hint" style="margin-top:6px;min-height:18px;font-size:0.8rem;"></div>
+        <div id="aiStatusLine" class="hint" style="margin-top:4px;min-height:16px;font-size:0.8rem;"></div>
 
-        <!-- Local Saved Animations & Drawings Library (Shared across PC, Phone, iPad) -->
-        <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
-          <div class="row" style="margin-bottom: 8px;">
-            <strong style="font-size:0.83rem; color:var(--accent);">Save Animation / Drawing to My Library</strong>
-            <input id="spriteNameInput" type="text" placeholder="Name (e.g. Christmas Tree)..." style="min-width:190px;" />
-            <button class="success" onclick="saveSpriteLocal()"><svg class="ic"><use href="#ic-download"/></svg> Save to My Library (All Frames)</button>
-            <button class="secondary" onclick="saveSpriteJson()">Download JSON</button>
-            <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()">Import JSON</button>
+        <!-- Collapsible Drawer 1: More Tools (Auto-Animate, Export, JSON, Send 1 Frame) -->
+        <details class="drawer">
+          <summary>More Tools (Auto-Animate · Send 1 Frame · Export GIF · JSON)</summary>
+          <div class="row" style="margin-bottom:8px;">
+            <strong style="font-size:0.8rem; color:var(--accent);">Auto-Animate (0 tokens):</strong>
+            <select id="autoAnimStyle" title="Choose a built-in procedural animation style">
+              <option value="wave" selected>Wave / Ripple (Water &amp; Flags)</option>
+              <option value="shimmer">Shimmer / Sparkle</option>
+              <option value="bounce">Bounce / Bob</option>
+              <option value="scroll_left">Scroll Left</option>
+              <option value="scroll_right">Scroll Right</option>
+              <option value="pulse">Pulse / Breathe</option>
+              <option value="snow">Snow Overlay</option>
+            </select>
+            <button onclick="runAutoAnimate()" title="Generate a 16-frame procedural animation instantly (offline, 0 AI tokens)"><svg class="ic"><use href="#ic-sparkles"/></svg> Auto-Animate</button>
+          </div>
+          <div class="row">
+            <button class="secondary" onclick="sendPixels(this)" title="Send only the currently selected single frame to the LED panel"><svg class="ic"><use href="#ic-send"/></svg> Send Single Frame</button>
+            <button class="secondary" onclick="exportSpriteGif()" title="Download this animation as a GIF file"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
+            <button class="secondary" onclick="saveSpriteJson()" title="Download editable project JSON file">Download JSON</button>
+            <button class="secondary" onclick="document.getElementById('spriteLoadInput').click()" title="Import a previously downloaded project JSON file">Import JSON</button>
             <input id="spriteLoadInput" type="file" accept=".json" style="display:none;" onchange="loadSpriteJson(event)" />
           </div>
-          <div id="savedSpritesList" class="row"></div>
-        </div>
+        </details>
+
+        <!-- Collapsible Drawer 2: Quick Load from My Library (Animated Thumbnails, Collapsed by Default) -->
+        <details class="drawer">
+          <summary>Quick Load from My Library (<span id="quickLibCount">0</span>)</summary>
+          <div id="savedSpritesList" class="mini-lib-grid"></div>
+        </details>
       </div>
     </div>
 
@@ -1225,6 +1257,11 @@
       actionFeedback.setPill("ok", "Started fresh", 1800);
     }
 
+    async function sendCurrentEditor(btn) {
+      if (animFrames.length > 1) return sendAnimation(btn);
+      return sendPixels(btn);
+    }
+
     async function sendPixels(btn) {
       try {
         await actionFeedback.run(btn, { busy: "Sending…", done: "Sent", pillDone: `Frame #${currentFrameIdx + 1} sent` }, async () => {
@@ -1893,7 +1930,8 @@
       const hasCtx = Boolean(lastAiContext.code);
       if (refBtn) {
         refBtn.disabled = !hasCtx;
-        refBtn.innerHTML = `<svg class="ic"><use href="#ic-sparkles"/></svg> ${hasCtx ? `Refine (${lastAiContext.prompts.length})` : "Refine Last AI"}`;
+        refBtn.style.display = hasCtx ? "" : "none";
+        refBtn.innerHTML = `<svg class="ic"><use href="#ic-sparkles"/></svg> Refine (${lastAiContext.prompts.length})`;
       }
       if (rstBtn) rstBtn.style.display = hasCtx ? "" : "none";
     }
@@ -2063,30 +2101,29 @@
         cachedUserSprites = data.sprites || [];
         const cntEl = document.getElementById("libraryCount");
         if (cntEl) cntEl.textContent = String(cachedUserSprites.length);
+        const qCnt = document.getElementById("quickLibCount");
+        if (qCnt) qCnt.textContent = String(cachedUserSprites.length);
         renderUserLibrary();
         const el = document.getElementById("savedSpritesList");
         el.innerHTML = "";
         if (!cachedUserSprites.length) {
-          el.innerHTML = `<span class="hint" style="margin:0;">No saved animations/images yet. Name yours and click Save to My Library.</span>`;
+          el.innerHTML = `<span class="hint" style="margin:0;grid-column:1/-1;">No saved animations/images yet. Name yours and click Save to Library.</span>`;
           return;
         }
         cachedUserSprites.forEach(s => {
-          const wrap = document.createElement("div");
-          wrap.className = "row";
-          wrap.style.cssText = "background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:4px 8px;gap:6px;";
-          const btn = document.createElement("button");
-          btn.className = "secondary";
-          btn.style.padding = "3px 8px";
-          btn.textContent = `${s.name} (${s.frames}f)`;
-          btn.onclick = () => loadSavedSprite(s.name);
-          const del = document.createElement("button");
-          del.className = "danger";
-          del.style.padding = "3px 7px";
-          del.textContent = "×";
-          del.title = `Delete ${s.name}`;
-          del.onclick = () => deleteSavedSprite(s.name);
-          wrap.append(btn, del);
-          el.appendChild(wrap);
+          const card = document.createElement("div");
+          card.className = "mini-lib-card";
+          card.title = `Click to load "${s.name}" (${s.frames}f) into the editor`;
+          const enc = encodeURIComponent(s.name);
+          card.innerHTML = `
+            <img src="/api/sprites/${enc}/thumb.gif?v=${s.updated || 0}" alt="${s.name}" loading="lazy" />
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+              <span style="font-size:0.75rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${s.name}</span>
+              <span style="font-size:0.68rem;color:var(--muted);">${s.frames}f</span>
+            </div>
+          `;
+          card.onclick = () => loadSavedSprite(s.name);
+          el.appendChild(card);
         });
       } catch (_) {}
     }
