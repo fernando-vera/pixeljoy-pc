@@ -878,14 +878,17 @@ class BleController:
             if frame_set.is_animated:
                 data, _ = frame_set.to_gif_bytes(self.orientation, colors=colors, dim=dim)
                 fname = P.file_name("gif")
-                ftype = 3  # 1=txt, 2=img(PNG), 3=dyn(GIF)
+                ftype = 2  # GIF (dyn)
             else:
                 data = frame_set.to_png_bytes(self.orientation, dim=dim)
                 fname = P.file_name("png")
-                ftype = 2  # 2=img(PNG)
+                ftype = 1  # PNG (img)
             await pj.upload(fname, data)
             fname_b = fname.encode("utf-8")
-            await pj._send_cmd(P.Cmd.ADD_TO_CAROUSEL, bytes([ftype, len(fname_b)]) + fname_b)
+            try:
+                await pj._send_cmd(P.Cmd.ADD_TO_CAROUSEL, bytes([ftype, len(fname_b)]) + fname_b)
+            except Exception:
+                pass
             new_item = P.CarouselItem(name=fname, type=ftype, play_cnt=max(1, min(99, int(play_cnt))))
             updated = list(existing) + [new_item]
             await pj._send_cmd(P.Cmd.PLAY_CAROUSEL, P.play_carousel_payload(updated))
