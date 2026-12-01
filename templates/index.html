@@ -319,20 +319,20 @@
       <div class="card">
         <h2>Text &amp; Effects</h2>
         <div class="row">
-          <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." oninput="scheduleTextPreview()" />
-          <label>Color <input id="textColor" type="color" value="#00ff88" oninput="scheduleTextPreview()"></label>
-          <label><input id="useBg" type="checkbox" onchange="scheduleTextPreview()"> BG <input id="bgColor" type="color" value="#000000" oninput="scheduleTextPreview()"></label>
-          <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:58px;" oninput="scheduleTextPreview()"></label>
-          <label><input id="textAutoFit" type="checkbox" checked onchange="scheduleTextPreview()"> Auto-fit</label>
+          <input id="textInput" class="wide" type="text" value="HELLO SUNNY!" placeholder="Type message..." />
+          <label>Color <input id="textColor" type="color" value="#00ff88"></label>
+          <label><input id="useBg" type="checkbox"> BG <input id="bgColor" type="color" value="#000000"></label>
+          <label>Size <input id="textSize" type="number" min="4" max="16" value="11" style="width:58px;"></label>
+          <label><input id="textAutoFit" type="checkbox" checked> Auto-fit</label>
           <label>Font
-            <select id="textFontStyle" onchange="scheduleTextPreview()">
+            <select id="textFontStyle">
               <option value="pixel" selected>Crisp Pixel</option>
               <option value="bold">Bold Block</option>
               <option value="smooth">Smooth</option>
             </select>
           </label>
           <label>Mode
-            <select id="textMode" onchange="scheduleTextPreview()">
+            <select id="textMode">
               <option value="0">Static</option>
               <option value="1" selected>Scroll Left</option>
               <option value="2">Scroll Right</option>
@@ -341,7 +341,7 @@
               <option value="5">Snow / Flicker</option>
             </select>
           </label>
-          <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:62px;" oninput="scheduleTextPreview()"></label>
+          <label>Speed <input id="textSpeed" type="number" min="0" max="100" value="40" style="width:62px;"></label>
         </div>
         <div class="row" style="margin-top:12px;">
           <button class="secondary" onclick="scheduleTextPreview(0)"><svg class="ic"><use href="#ic-eye"/></svg> Preview</button>
@@ -404,9 +404,11 @@
             <button class="secondary icon-only" onclick="moveCurrentFrame(-1)" title="Move Frame Left">←</button>
             <button class="secondary icon-only" onclick="moveCurrentFrame(1)" title="Move Frame Right">→</button>
             <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
-            <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
-            <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;" oninput="refreshAnimPreviewSpeed()"></label>
-            <label><input id="animBounce" type="checkbox" onchange="refreshAnimPreviewSpeed()"> Bounce</label>
+            <span id="animPlaybackControls" class="row" style="gap:8px;">
+              <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
+              <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;"></label>
+              <label><input id="animBounce" type="checkbox"> Bounce</label>
+            </span>
           </div>
           <div id="timeline" class="timeline"></div>
         </div>
@@ -502,7 +504,7 @@
 
     <!-- TAB 4: PRESETS, CLOCK & TIMER -->
     <div id="tab-presets" class="tab-pane">
-      <div class="card">
+      <div id="presetCard" class="card">
         <h2>
           <span>Preset Animations</span>
           <label>Speed <input id="presetSpeed" type="number" min="0" max="100" value="55" style="width:60px;"></label>
@@ -516,13 +518,13 @@
       </div>
 
       <div class="grid2">
-        <div class="card">
+        <div id="clockCard" class="card">
           <h2><span><svg class="ic" style="vertical-align:-2px;margin-right:6px;"><use href="#ic-clock"/></svg>Firmware Clock</span></h2>
           <div class="row">
-            <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:58px;" oninput="previewClock()"></label>
-            <label><input id="clock24" type="checkbox" checked onchange="previewClock()"> 24h</label>
-            <label><input id="clockDate" type="checkbox" onchange="previewClock()"> Date</label>
-            <label>Color <input id="clockColor" type="color" value="#38bdf8" oninput="previewClock()"></label>
+            <label>Style <input id="clockStyle" type="number" min="0" max="9" value="0" style="width:58px;"></label>
+            <label><input id="clock24" type="checkbox" checked> 24h</label>
+            <label><input id="clockDate" type="checkbox"> Date</label>
+            <label>Color <input id="clockColor" type="color" value="#38bdf8"></label>
           </div>
           <div class="row" style="margin-top:10px;">
             <button class="secondary" onclick="previewClock()"><svg class="ic"><use href="#ic-eye"/></svg> Preview</button>
@@ -2612,6 +2614,34 @@
       if (animFrames.length > 1) await sendAnimation();
       else await sendPixels();
     }
+
+    // --- OOP Observer Controller: auto-bind all live-preview control panels ---
+    class LivePreviewController {
+      constructor() {
+        this.bindings = new Map();
+      }
+      bind(selector, onUpdate, { debounceMs = 0, ignoreSelector = "[data-no-live-preview]" } = {}) {
+        const el = document.querySelector(selector);
+        if (!el) return;
+        let timer = null;
+        const trigger = (ev) => {
+          if (!ev.target || !ev.target.matches("input, select, textarea")) return;
+          if (ignoreSelector && ev.target.closest(ignoreSelector)) return;
+          clearTimeout(timer);
+          if (debounceMs > 0) timer = setTimeout(() => onUpdate(ev), debounceMs);
+          else onUpdate(ev);
+        };
+        el.addEventListener("input", trigger);
+        el.addEventListener("change", trigger);
+        this.bindings.set(selector, { el, onUpdate });
+      }
+    }
+
+    const livePreview = new LivePreviewController();
+    livePreview.bind("#tab-text", () => scheduleTextPreview(150));
+    livePreview.bind("#animPlaybackControls", () => refreshAnimPreviewSpeed());
+    livePreview.bind("#presetCard", () => { if (selectedPresetId) selectAndPreviewPreset(selectedPresetId); }, { debounceMs: 120 });
+    livePreview.bind("#clockCard", () => previewClock());
 
     resizeCanvas(W, H);
     refreshStatus();
