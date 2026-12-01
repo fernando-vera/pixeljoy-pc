@@ -1997,6 +1997,7 @@
           speed: Number(document.getElementById("animSpeed").value),
           bounce: document.getElementById("animBounce").checked,
           frames: animFrames,
+          ai_context: lastAiContext.code ? lastAiContext : null,
         });
         document.getElementById("spriteNameInput").value = d.name;
         logMsg(`Saved "${d.name}" (${d.frames} frames) to local PC library.`);
@@ -2016,7 +2017,17 @@
         if (typeof d.speed === "number") document.getElementById("animSpeed").value = d.speed;
         if (typeof d.bounce === "boolean") document.getElementById("animBounce").checked = d.bounce;
         selectFrame(0);
-        logMsg(`Loaded "${name}" (${animFrames.length} frames).`);
+        if (d.ai_context && d.ai_context.code) {
+          lastAiContext = {
+            code: d.ai_context.code,
+            baseGrid: d.ai_context.baseGrid || null,
+            prompts: Array.isArray(d.ai_context.prompts) ? d.ai_context.prompts : [],
+          };
+        } else {
+          lastAiContext = { code: "", baseGrid: null, prompts: [] };
+        }
+        updateAiContextUi();
+        logMsg(`Loaded "${name}" (${animFrames.length} frames${lastAiContext.code ? ", AI context restored" : ""}).`);
         showToast(`Loaded "${name}"`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }

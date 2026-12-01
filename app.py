@@ -436,6 +436,12 @@ def api_save_sprite():
         "bounce": bool(body.get("bounce", False)),
         "frames": frames,
     }
+    if isinstance(body.get("ai_context"), dict) and body["ai_context"].get("code"):
+        payload["ai_context"] = {
+            "code": str(body["ai_context"].get("code", "")),
+            "prompts": list(body["ai_context"].get("prompts") or []),
+            "baseGrid": body["ai_context"].get("baseGrid"),
+        }
     (SAVED_SPRITES_DIR / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8")
     return jsonify({"ok": True, "name": name, "frames": len(frames)})
 
