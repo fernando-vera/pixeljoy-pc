@@ -189,6 +189,52 @@ def _strip_harmless_imports(code: str) -> str:
     return "\n".join(line for line in code.splitlines() if not _HARMLESS_IMPORT_RE.match(line))
 
 
+def _color_dist(a: list[int], b: list[int]) -> int:
+    return abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+
+
+def _count_comb_gaps(frame: list[list[list[int]]]) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Find 1px vertical/horizontal comb-stripe gaps where neighbors share a bright color but center is dark/bg."""
+    h, w = len(frame), len(frame[0])
+    v_gaps: list[tuple[int, int]] = []
+    h_gaps: list[tuple[int, int]] = []
+    for y in range(h):
+        row = frame[y]
+        for x in range(1, w - 1):
+            l, c, r = row[x - 1], row[x], row[x + 1]
+            if _color_dist(l, r) <= 55 and _color_dist(c, l) >= 120 and (l[0] + l[1] + l[2]) > (c[0] + c[1] + c[2]) + 80:
+                v_gaps.append((x, y))
+    for y in range(1, h - 1):
+        for x in range(w):
+            u, c, d = frame[y - 1][x], frame[y][x], frame[y + 1][x]
+            if _color_dist(u, d) <= 55 and _color_dist(c, u) >= 120 and (u[0] + u[1] + u[2]) > (c[0] + c[1] + c[2]) + 80:
+                h_gaps.append((x, y))
+    return v_gaps, h_gaps
+
+
+def _repair_comb_gaps(frames: list[list[list[list[int]]]]) -> list[list[list[list[int]]]]:
+    """Auto-heal frames that spike with 1px forward-mapping comb-stripe gaps relative to peer frames."""
+    if len(frames) < 3:
+        return frames
+    stats = [_count_comb_gaps(f) for f in frames]
+    v_counts = sorted(len(v) for v, _ in stats)
+    h_counts = sorted(len(h) for _, h in stats)
+    med_v = v_counts[len(v_counts) // 2]
+    med_h = h_counts[len(h_counts) // 2]
+
+    for idx, (v_gaps, h_gaps) in enumerate(stats):
+        f = frames[idx]
+        if len(v_gaps) >= 10 and len(v_gaps) > max(med_v * 2.2, med_v + 8):
+            for x, y in v_gaps:
+                l, r = f[y][x - 1], f[y][x + 1]
+                f[y][x] = [(l[0] + r[0]) // 2, (l[1] + r[1]) // 2, (l[2] + r[2]) // 2]
+        if len(h_gaps) >= 10 and len(h_gaps) > max(med_h * 2.2, med_h + 8):
+            for x, y in h_gaps:
+                u, d = f[y - 1][x], f[y + 1][x]
+                f[y][x] = [(u[0] + d[0]) // 2, (u[1] + d[1]) // 2, (u[2] + d[2]) // 2]
+    return frames
+
+
 def execute_frame_script(
     code: str,
     base_img: Image.Image,
@@ -225,7 +271,7 @@ def execute_frame_script(
         if not isinstance(res, Image.Image):
             raise ValueError("render_frame must return a PIL.Image")
         frames.append(image_to_grid(res, width, height))
-    return frames
+    return _repair_comb_gaps(frames)
 
 
 DEFAULT_AGY_MODEL = "gemini-4-hydrogen-low"

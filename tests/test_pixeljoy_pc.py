@@ -539,6 +539,12 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             self.assertEqual(out_frames[1][5][5], [0, 0, 255])
             self.assertEqual(out_frames[1][0][1], [0, 255, 100])
 
+        # Comb-gap auto-healer repairs striped glitch frame without altering clean frames
+        solid = [[[220, 40, 60] if 10 <= x <= 30 and 4 <= y <= 11 else [5, 12, 30] for x in range(64)] for y in range(16)]
+        glitched = [[[5, 12, 30] if (10 <= x <= 30 and x % 2 == 1) else solid[y][x] for x in range(64)] for y in range(16)]
+        healed = ai_animator._repair_comb_gaps([glitched, [r[:] for r in solid], [r[:] for r in solid], [r[:] for r in solid]])
+        self.assertEqual(healed[0][7][15], [220, 40, 60])
+
         # Auto-fallback Google -> Claude Haiku
         with patch.object(ai_animator, "call_antigravity_cli", side_effect=RuntimeError("auth")), \
              patch.object(ai_animator, "call_claude_cli", return_value=good_code):
