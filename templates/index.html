@@ -1786,7 +1786,7 @@
     }
 
     // --- AI Animate / Generate / Refine (with sticky session context) ---
-    let lastAiContext = { code: "", baseGrid: null, prompts: [] };
+    let lastAiContext = { code: "", baseGrid: null, baseFrames: null, prompts: [] };
 
     function updateAiContextUi() {
       const refBtn = document.getElementById("aiRefineBtn");
@@ -1800,7 +1800,7 @@
     }
 
     function resetAiContext() {
-      lastAiContext = { code: "", baseGrid: null, prompts: [] };
+      lastAiContext = { code: "", baseGrid: null, baseFrames: null, prompts: [] };
       updateAiContextUi();
       const statusEl = document.getElementById("aiStatusLine");
       if (statusEl) { statusEl.style.color = "var(--muted)"; statusEl.textContent = "AI context cleared."; }
@@ -1823,26 +1823,34 @@
         statusEl.style.color = color || "var(--muted)";
         statusEl.textContent = msg;
       };
+      const baseFramesForCall =
+        mode === "refine"
+          ? lastAiContext.baseFrames
+          : mode === "animate" && animFrames.length > 1
+            ? animFrames.map(cloneGrid)
+            : null;
       const baseGridForCall =
         mode === "refine"
           ? lastAiContext.baseGrid
           : mode === "animate"
             ? cloneGrid(currentGrid())
             : null;
+      const seqLabel = baseFramesForCall ? ` (${baseFramesForCall.length}-frame sequence)` : "";
       const actionVerb = mode === "refine" ? "Refining" : mode === "animate" ? "Animating" : "Generating";
-      setStatus(`${actionVerb}... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
+      setStatus(`${actionVerb}${seqLabel}... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
       const tick = setInterval(() => {
         const secs = Math.floor((Date.now() - startedAt) / 1000);
-        setStatus(`${actionVerb}... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
+        setStatus(`${actionVerb}${seqLabel}... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
       }, 1000);
-      logMsg(`Asking AI (Google → Claude) to ${mode} "${prompt}"...`);
-      showToast(`AI is ${actionVerb.toLowerCase()}...`);
+      logMsg(`Asking AI (Google → Claude) to ${mode}${seqLabel} "${prompt}"...`);
+      showToast(`AI is ${actionVerb.toLowerCase()}${seqLabel}...`);
       try {
         const payload = {
           prompt,
           mode,
           grid: baseGridForCall,
-          frames: 16,
+          base_frames: baseFramesForCall,
+          frames: baseFramesForCall ? baseFramesForCall.length : 16,
         };
         if (mode === "refine") {
           payload.previous_code = lastAiContext.code;
@@ -1859,6 +1867,7 @@
           lastAiContext = {
             code: data.code,
             baseGrid: baseGridForCall,
+            baseFrames: baseFramesForCall,
             prompts: mode === "refine" ? [...lastAiContext.prompts, prompt] : [prompt],
           };
         }
@@ -2021,10 +2030,11 @@
           lastAiContext = {
             code: d.ai_context.code,
             baseGrid: d.ai_context.baseGrid || null,
+            baseFrames: d.ai_context.baseFrames || null,
             prompts: Array.isArray(d.ai_context.prompts) ? d.ai_context.prompts : [],
           };
         } else {
-          lastAiContext = { code: "", baseGrid: null, prompts: [] };
+          lastAiContext = { code: "", baseGrid: null, baseFrames: null, prompts: [] };
         }
         updateAiContextUi();
         logMsg(`Loaded "${name}" (${animFrames.length} frames${lastAiContext.code ? ", AI context restored" : ""}).`);

@@ -317,6 +317,7 @@ def api_animation_ai():
     raw_mode = str(body.get("mode", "generate")).lower()
     mode = raw_mode if raw_mode in ("animate", "generate", "refine") else "generate"
     grid = body.get("grid") if mode in ("animate", "refine") else None
+    base_frames = body.get("base_frames") if (mode in ("animate", "refine") and isinstance(body.get("base_frames"), list)) else None
     previous_code = str(body.get("previous_code", "") or "")
     previous_prompts = body.get("previous_prompts") if isinstance(body.get("previous_prompts"), list) else None
     num_frames = int(body.get("frames", 16))
@@ -331,6 +332,7 @@ def api_animation_ai():
             num_frames=num_frames,
             previous_code=previous_code,
             previous_prompts=previous_prompts,
+            base_frames=base_frames,
         )
         return jsonify({"ok": True, **res})
     except Exception as exc:
@@ -441,6 +443,7 @@ def api_save_sprite():
             "code": str(body["ai_context"].get("code", "")),
             "prompts": list(body["ai_context"].get("prompts") or []),
             "baseGrid": body["ai_context"].get("baseGrid"),
+            "baseFrames": body["ai_context"].get("baseFrames"),
         }
     (SAVED_SPRITES_DIR / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8")
     return jsonify({"ok": True, "name": name, "frames": len(frames)})

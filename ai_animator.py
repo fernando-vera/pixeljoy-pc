@@ -121,12 +121,20 @@ def build_prompt(
     summary: str,
     previous_code: str = "",
     previous_prompts: list[str] | None = None,
+    sequence_len: int = 1,
 ) -> str:
     black_rule = (
         "CRITICAL PIXEL RULE: Do NOT blindly treat all black (0,0,0) pixels in `base_img` as transparent background! "
         "Enclosed black pixels inside a character/object (like eye rings, pupils, outlines) are part of the artwork and "
         "MUST be preserved when copying/moving the sprite — only exterior background pixels flood-filled from the canvas "
         "border should be replaced with background effects (water, sky, etc.).\n"
+    )
+    seq_note = (
+        f"MULTI-FRAME SEQUENCE: The user already has a {sequence_len}-frame animation! "
+        f"For each frame index t, `base_img` is ALREADY frame t of their existing animation. "
+        f"Preserve the existing animation in `base_img` and layer/apply the user's requested edit or effect onto each frame.\n"
+        if sequence_len > 1
+        else ""
     )
     if mode == "refine" and previous_code.strip():
         hist = ""
@@ -139,13 +147,14 @@ def build_prompt(
         )
         task = (
             f"Refine the existing {width}x{height} pixel-art animation code below based on the user's follow-up edit.\n"
-            f"{base_note}{hist}{black_rule}"
+            f"{seq_note}{base_note}{hist}{black_rule}"
             f"Previous working Python code:\n```python\n{previous_code.strip()}\n```\n"
             "Keep everything that already works well and apply ONLY the user's requested changes/fixes.\n"
         )
     elif mode == "animate":
         task = (
             f"Animate the existing {width}x{height} pixel drawing in `base_img` according to the user's request.\n"
+            f"{seq_note}"
             f"Existing drawing color regions:\n{summary}\n"
             f"Preserve the original drawing's recognizable shapes and colors while animating it smoothly.\n"
             f"{black_rule}"
@@ -184,6 +193,7 @@ def execute_frame_script(
     width: int,
     height: int,
     num_frames: int = 16,
+    base_images: list[Image.Image] | None = None,
 ) -> list[list[list[list[int]]]]:
     """Run an LLM-generated render_frame() function inside a restricted namespace."""
     code = _strip_harmless_imports(code)
@@ -206,8 +216,10 @@ def execute_frame_script(
         raise ValueError("Generated code did not define render_frame(base_img, t, num_frames, w, h)")
 
     frames: list[list[list[list[int]]]] = []
-    for t in range(max(2, min(32, int(num_frames)))):
-        res = fn(base_img.copy(), t, num_frames, width, height)
+    total = max(2, min(32, int(num_frames)))
+    for t in range(total):
+        src_img = base_images[t % len(base_images)] if base_images else base_img
+        res = fn(src_img.copy(), t, total, width, height)
         if not isinstance(res, Image.Image):
             raise ValueError("render_frame must return a PIL.Image")
         frames.append(image_to_grid(res, width, height))
@@ -368,13 +380,21 @@ def ai_generate_or_animate(
     num_frames: int = 16,
     previous_code: str = "",
     previous_prompts: list[str] | None = None,
+    base_frames: list[list[list[list[int]]]] | None = None,
 ) -> dict[str, Any]:
     """Generate, animate, or refine pixel art with fallback: Google Antigravity CLI -> Claude CLI -> Gemini API -> Ollama -> Script."""
     text = (user_prompt or "").strip()
     if not text:
         raise ValueError("Please enter a prompt describing what to generate, animate, or refine.")
-    base_img = grid_to_image(base_grid, width, height)
-    summary = summarize_drawing(base_img) if (mode in ("animate", "refine") and base_grid) else ""
+    base_images: list[Image.Image] | None = None
+    if base_frames and len(base_frames) > 1:
+        base_images = [grid_to_image(g, width, height) for g in base_frames[:32]]
+        base_img = base_images[0]
+        num_frames = len(base_images)
+    else:
+        base_img = grid_to_image(base_grid, width, height)
+    sequence_len = len(base_images) if base_images else 1
+    summary = summarize_drawing(base_img) if (mode in ("animate", "refine") and (base_grid or base_images)) else ""
     prompt = build_prompt(
         text,
         mode,
@@ -384,6 +404,7 @@ def ai_generate_or_animate(
         summary,
         previous_code=previous_code,
         previous_prompts=previous_prompts,
+        sequence_len=sequence_len,
     )
 
     t0 = time.monotonic()
@@ -399,7 +420,9 @@ def ai_generate_or_animate(
         try:
             raw = fn()
             code = extract_python_code(raw)
-            frames = execute_frame_script(code, base_img, width, height, num_frames=num_frames)
+            frames = execute_frame_script(
+                code, base_img, width, height, num_frames=num_frames, base_images=base_images
+            )
             return {
                 "frames": frames,
                 "code": code,

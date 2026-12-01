@@ -523,6 +523,22 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             self.assertIn("animate the squid swimming", captured["prompt"])
             self.assertIn("keep the black rings around the eyes", captured["prompt"])
 
+        # Multi-frame sequence editing passes each frame t as base_img
+        f0 = [[[255, 0, 0] for _ in range(64)] for _ in range(16)]
+        f1 = [[[0, 0, 255] for _ in range(64)] for _ in range(16)]
+        with patch.object(ai_animator, "call_antigravity_cli", return_value=good_code):
+            res_seq = client.post(
+                "/api/animation/ai",
+                json={"prompt": "add sparkles", "mode": "animate", "base_frames": [f0, f1], "frames": 2},
+            )
+            self.assertEqual(res_seq.status_code, 200)
+            out_frames = res_seq.get_json()["frames"]
+            self.assertEqual(len(out_frames), 2)
+            # Pixel (5,5) preserves frame 0 red and frame 1 blue while (t,0) got green sparkle
+            self.assertEqual(out_frames[0][5][5], [255, 0, 0])
+            self.assertEqual(out_frames[1][5][5], [0, 0, 255])
+            self.assertEqual(out_frames[1][0][1], [0, 255, 100])
+
         # Auto-fallback Google -> Claude Haiku
         with patch.object(ai_animator, "call_antigravity_cli", side_effect=RuntimeError("auth")), \
              patch.object(ai_animator, "call_claude_cli", return_value=good_code):
