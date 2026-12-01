@@ -32,6 +32,33 @@ _SPRITE_THUMB_CACHE: dict[tuple[str, int], bytes] = {}
 _AUDIO_STREAM_ACTIVE: bool = False
 SAVED_SPRITES_DIR = Path(__file__).resolve().parent / "saved_sprites"
 SAVED_SPRITES_DIR.mkdir(exist_ok=True)
+CAROUSEL_MAP_FILE = SAVED_SPRITES_DIR / "_carousel_map.json"
+
+
+def _load_carousel_map() -> dict[str, str]:
+    if CAROUSEL_MAP_FILE.exists():
+        try:
+            data = json.loads(CAROUSEL_MAP_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items()}
+        except Exception:
+            pass
+    return {}
+
+
+def _save_carousel_map(mapping: dict[str, str]) -> None:
+    CAROUSEL_MAP_FILE.write_text(json.dumps(mapping, indent=2), encoding="utf-8")
+
+
+def _enrich_carousel_items(items: list[dict]) -> list[dict]:
+    cmap = _load_carousel_map()
+    out = []
+    for it in items:
+        sprite = cmap.get(it["name"])
+        if sprite and not (SAVED_SPRITES_DIR / f"{_safe_sprite_name(sprite)}.json").exists():
+            sprite = None
+        out.append({**it, "sprite": sprite})
+    return out
 
 
 def get_lan_ip() -> str:
@@ -186,7 +213,7 @@ def api_remote_read():
 @app.get("/api/carousel")
 @display_route(stop_shows=False, connect=True)
 def api_carousel_list():
-    items = ble.read_carousel()
+    items = _enrich_carousel_items(ble.read_carousel())
     return jsonify({"ok": True, "items": items})
 
 
@@ -214,13 +241,18 @@ def api_carousel_add():
         bounce=bool(body.get("bounce", d.get("bounce", False))),
     )
     items = ble.add_frame_set_to_carousel(fs, play_cnt=play_cnt)
-    return jsonify({"ok": True, "added": safe, "items": items})
+    if items:
+        cmap = _load_carousel_map()
+        cmap[items[-1]["name"]] = safe
+        _save_carousel_map(cmap)
+    return jsonify({"ok": True, "added": safe, "items": _enrich_carousel_items(items)})
 
 
 @app.post("/api/carousel/clear")
 @display_route()
 def api_carousel_clear():
     ble.clear_carousel()
+    _save_carousel_map({})
     return jsonify({"ok": True, "items": []})
 
 
@@ -373,6 +405,8 @@ def api_animation_ai():
 def api_list_sprites():
     items = []
     for p in sorted(SAVED_SPRITES_DIR.glob("*.json")):
+        if p.name.startswith("_"):
+            continue
         try:
             d = json.loads(p.read_text(encoding="utf-8"))
             frame_count = len(d.get("frames") or [])

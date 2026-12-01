@@ -632,8 +632,8 @@
             <button class="danger" onclick="clearPanelCarousel(this)" title="Clear all items from the LED panel's onboard carousel">Clear Carousel</button>
           </div>
         </h2>
-        <div id="panelCarouselList" class="row" style="gap:6px;">
-          <span class="hint" style="margin:0;">Click <strong>Read Panel</strong> to see what's currently stored inside your LED panel, or click <strong>+ Carousel</strong> on any item above to add it.</span>
+        <div id="panelCarouselList" class="mini-lib-grid">
+          <span class="hint" style="margin:0;grid-column:1/-1;">Click <strong>Read Panel</strong> to see what's currently stored inside your LED panel, or click <strong>+ Panel</strong> on any item above to add it.</span>
         </div>
       </div>
     </div>
@@ -2108,15 +2108,25 @@
       if (!el) return;
       el.innerHTML = "";
       if (!items || !items.length) {
-        el.innerHTML = `<span class="hint" style="margin:0;">Panel carousel is empty. Click <strong>+ Carousel</strong> on any item above to store it on the panel!</span>`;
+        el.innerHTML = `<span class="hint" style="margin:0;grid-column:1/-1;">Panel carousel is empty. Click <strong>+ Panel</strong> on any item above to store it on the panel!</span>`;
         return;
       }
       items.forEach((it, idx) => {
-        const badge = document.createElement("span");
-        badge.className = "badge";
-        badge.style.color = "var(--text)";
-        badge.textContent = `#${idx + 1} ${it.name} (type ${it.type}, ×${it.play_cnt})`;
-        el.appendChild(badge);
+        const card = document.createElement("div");
+        card.className = "mini-lib-card";
+        card.style.cursor = "default";
+        const label = it.sprite || it.name;
+        const thumb = it.sprite
+          ? `<img src="/api/sprites/${encodeURIComponent(it.sprite)}/thumb.gif" alt="${label}" loading="lazy" />`
+          : `<div style="height:34px;display:flex;align-items:center;justify-content:center;background:#000;border-radius:5px;border:1px solid #222;font-size:0.7rem;color:var(--muted);">${it.name}</div>`;
+        card.innerHTML = `
+          ${thumb}
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
+            <span style="font-size:0.75rem;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${idx + 1} ${label}</span>
+            <span style="font-size:0.68rem;color:var(--muted);">×${it.play_cnt}</span>
+          </div>
+        `;
+        el.appendChild(card);
       });
     }
 
