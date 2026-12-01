@@ -128,6 +128,8 @@ def build_prompt(
         "Enclosed black pixels inside a character/object (like eye rings, pupils, outlines) are part of the artwork and "
         "MUST be preserved when copying/moving the sprite — only exterior background pixels flood-filled from the canvas "
         "border should be replaced with background effects (water, sky, etc.).\n"
+        "SOLID RENDER RULE: Always draw solid shapes (`ImageDraw.ellipse`/`polygon`/`rectangle`) or iterate over "
+        "destination `(x, y)` pixels — NEVER forward-map scaled source pixels (`int(x * scale)`), which leaves striped gaps.\n"
     )
     seq_note = (
         f"MULTI-FRAME SEQUENCE: The user already has a {sequence_len}-frame animation! "
