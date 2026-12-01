@@ -433,12 +433,14 @@
           <button onclick="runAutoAnimate()"><svg class="ic"><use href="#ic-sparkles"/></svg> Auto-Animate</button>
         </div>
 
-        <!-- AI Generate & AI Animate (Google default -> Claude fallback) -->
+        <!-- AI Generate, AI Animate & Refine (Google default -> Claude fallback) -->
         <div class="row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
           <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>AI Studio (Google → Claude):</strong>
-          <input id="aiPromptInput" class="wide" type="text" placeholder="e.g. waves crashing onto the sand and starfish wiggling..." />
+          <input id="aiPromptInput" class="wide" type="text" placeholder="e.g. squid swimming, or follow-up: keep the black eye rings!" />
           <button id="aiAnimBtn" onclick="runAiAnimation('animate')"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate Drawing</button>
+          <button id="aiRefineBtn" class="success" onclick="runAiAnimation('refine')" disabled title="Edit the last AI animation while keeping context"><svg class="ic"><use href="#ic-sparkles"/></svg> Refine Last AI</button>
           <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')"><svg class="ic"><use href="#ic-plus"/></svg> AI Generate New</button>
+          <button id="aiResetCtxBtn" class="secondary" onclick="resetAiContext()" style="display:none;padding:6px 9px;" title="Clear AI context">Reset</button>
         </div>
         <div id="aiStatusLine" class="hint" style="margin-top:6px;min-height:18px;font-size:0.8rem;"></div>
 
@@ -1783,43 +1785,87 @@
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    // --- 1-Click Script Auto-Animate & Local PC Sprite Library ---
+    // --- AI Animate / Generate / Refine (with sticky session context) ---
+    let lastAiContext = { code: "", baseGrid: null, prompts: [] };
+
+    function updateAiContextUi() {
+      const refBtn = document.getElementById("aiRefineBtn");
+      const rstBtn = document.getElementById("aiResetCtxBtn");
+      const hasCtx = Boolean(lastAiContext.code);
+      if (refBtn) {
+        refBtn.disabled = !hasCtx;
+        refBtn.innerHTML = `<svg class="ic"><use href="#ic-sparkles"/></svg> ${hasCtx ? `Refine (${lastAiContext.prompts.length})` : "Refine Last AI"}`;
+      }
+      if (rstBtn) rstBtn.style.display = hasCtx ? "" : "none";
+    }
+
+    function resetAiContext() {
+      lastAiContext = { code: "", baseGrid: null, prompts: [] };
+      updateAiContextUi();
+      const statusEl = document.getElementById("aiStatusLine");
+      if (statusEl) { statusEl.style.color = "var(--muted)"; statusEl.textContent = "AI context cleared."; }
+    }
+
     async function runAiAnimation(mode) {
       const prompt = (document.getElementById("aiPromptInput").value || "").trim();
       if (!prompt) return showToast("Enter a prompt first!", "err");
-      const b1 = document.getElementById("aiAnimBtn"), b2 = document.getElementById("aiGenBtn");
+      if (mode === "refine" && !lastAiContext.code) {
+        return showToast("Run AI Animate or AI Generate first before refining!", "err");
+      }
+      const b1 = document.getElementById("aiAnimBtn");
+      const b2 = document.getElementById("aiGenBtn");
+      const b3 = document.getElementById("aiRefineBtn");
       const statusEl = document.getElementById("aiStatusLine");
-      b1.disabled = true; b2.disabled = true;
+      b1.disabled = true; b2.disabled = true; if (b3) b3.disabled = true;
       const startedAt = Date.now();
       const setStatus = (msg, color) => {
         if (!statusEl) return;
         statusEl.style.color = color || "var(--muted)";
         statusEl.textContent = msg;
       };
-      setStatus(`Working... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
+      const baseGridForCall =
+        mode === "refine"
+          ? lastAiContext.baseGrid
+          : mode === "animate"
+            ? cloneGrid(currentGrid())
+            : null;
+      const actionVerb = mode === "refine" ? "Refining" : mode === "animate" ? "Animating" : "Generating";
+      setStatus(`${actionVerb}... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
       const tick = setInterval(() => {
         const secs = Math.floor((Date.now() - startedAt) / 1000);
-        setStatus(`Working... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
+        setStatus(`${actionVerb}... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
       }, 1000);
       logMsg(`Asking AI (Google → Claude) to ${mode} "${prompt}"...`);
-      showToast(`AI is ${mode === "animate" ? "animating" : "generating"}...`);
+      showToast(`AI is ${actionVerb.toLowerCase()}...`);
       try {
-        const data = await postJson("/api/animation/ai", {
+        const payload = {
           prompt,
           mode,
-          grid: mode === "animate" ? currentGrid() : null,
+          grid: baseGridForCall,
           frames: 16,
-        });
+        };
+        if (mode === "refine") {
+          payload.previous_code = lastAiContext.code;
+          payload.previous_prompts = lastAiContext.prompts;
+        }
+        const data = await postJson("/api/animation/ai", payload);
         animFrames = data.frames;
         undoStacks = animFrames.map(() => []);
         redoStacks = animFrames.map(() => []);
         selectFrame(0);
         if (!animPreviewPlaying) toggleAnimPreview();
         else { toggleAnimPreview(); toggleAnimPreview(); }
+        if (data.code) {
+          lastAiContext = {
+            code: data.code,
+            baseGrid: baseGridForCall,
+            prompts: mode === "refine" ? [...lastAiContext.prompts, prompt] : [prompt],
+          };
+        }
         const prov = data.provider || "ai";
         const mdl = data.model ? ` (${data.model})` : "";
         const secs = typeof data.elapsed_s === "number" ? data.elapsed_s : ((Date.now() - startedAt) / 1000).toFixed(1);
-        setStatus(`Done in ${secs}s via ${prov}${mdl} — ${animFrames.length} frames`, "#4ade80");
+        setStatus(`Done in ${secs}s via ${prov}${mdl} — ${animFrames.length} frames (context saved: click Refine to tweak!)`, "#4ade80");
         logMsg(`AI ${mode}d ${animFrames.length} frames via ${prov}${mdl} in ${secs}s!`);
         showToast(`Done in ${secs}s (${prov}${mdl})`);
       } catch (e) {
@@ -1830,6 +1876,7 @@
       } finally {
         clearInterval(tick);
         b1.disabled = false; b2.disabled = false;
+        updateAiContextUi();
       }
     }
 

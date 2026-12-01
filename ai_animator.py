@@ -112,12 +112,43 @@ def extract_python_code(raw: str) -> str:
     return (m.group(1) if m else raw).strip()
 
 
-def build_prompt(user_prompt: str, mode: str, width: int, height: int, num_frames: int, summary: str) -> str:
-    if mode == "animate":
+def build_prompt(
+    user_prompt: str,
+    mode: str,
+    width: int,
+    height: int,
+    num_frames: int,
+    summary: str,
+    previous_code: str = "",
+    previous_prompts: list[str] | None = None,
+) -> str:
+    black_rule = (
+        "CRITICAL PIXEL RULE: Do NOT blindly treat all black (0,0,0) pixels in `base_img` as transparent background! "
+        "Enclosed black pixels inside a character/object (like eye rings, pupils, outlines) are part of the artwork and "
+        "MUST be preserved when copying/moving the sprite — only exterior background pixels flood-filled from the canvas "
+        "border should be replaced with background effects (water, sky, etc.).\n"
+    )
+    if mode == "refine" and previous_code.strip():
+        hist = ""
+        if previous_prompts:
+            hist = "Prior requests:\n" + "\n".join(f"- {p}" for p in previous_prompts[-5:]) + "\n"
+        base_note = (
+            f"Original drawing color regions in `base_img`:\n{summary}\n"
+            if summary and summary != "(blank canvas)"
+            else ""
+        )
+        task = (
+            f"Refine the existing {width}x{height} pixel-art animation code below based on the user's follow-up edit.\n"
+            f"{base_note}{hist}{black_rule}"
+            f"Previous working Python code:\n```python\n{previous_code.strip()}\n```\n"
+            "Keep everything that already works well and apply ONLY the user's requested changes/fixes.\n"
+        )
+    elif mode == "animate":
         task = (
             f"Animate the existing {width}x{height} pixel drawing in `base_img` according to the user's request.\n"
             f"Existing drawing color regions:\n{summary}\n"
             f"Preserve the original drawing's recognizable shapes and colors while animating it smoothly.\n"
+            f"{black_rule}"
         )
     else:
         task = f"Generate a brand-new {width}x{height} pixel-art animation from scratch matching the user's request.\n"
@@ -128,7 +159,7 @@ def build_prompt(user_prompt: str, mode: str, width: int, height: int, num_frame
         f"User request: {user_prompt}\n\n"
         "Output ONLY valid Python code (no explanation) defining ONE function:\n"
         "def render_frame(base_img, t, num_frames, w, h):\n"
-        "    # base_img: PIL.Image (RGB, size w x h) of the current drawing\n"
+        "    # base_img: PIL.Image (RGB, size w x h) of the original drawing\n"
         "    # t: frame index 0 .. num_frames-1 (make it a seamless loop using 2*math.pi*t/num_frames)\n"
         "    # Available globals: Image, ImageDraw, math, random, colorsys\n"
         "    # Do NOT import anything or access files/network.\n"
@@ -335,14 +366,25 @@ def ai_generate_or_animate(
     width: int,
     height: int,
     num_frames: int = 16,
+    previous_code: str = "",
+    previous_prompts: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Generate or animate pixel art with automatic fallback: Google Gemini CLI -> Claude CLI -> Gemini API -> Ollama -> Script."""
+    """Generate, animate, or refine pixel art with fallback: Google Antigravity CLI -> Claude CLI -> Gemini API -> Ollama -> Script."""
     text = (user_prompt or "").strip()
     if not text:
-        raise ValueError("Please enter a prompt describing what to generate or animate.")
+        raise ValueError("Please enter a prompt describing what to generate, animate, or refine.")
     base_img = grid_to_image(base_grid, width, height)
-    summary = summarize_drawing(base_img) if mode == "animate" else ""
-    prompt = build_prompt(text, mode, width, height, num_frames, summary)
+    summary = summarize_drawing(base_img) if (mode in ("animate", "refine") and base_grid) else ""
+    prompt = build_prompt(
+        text,
+        mode,
+        width,
+        height,
+        num_frames,
+        summary,
+        previous_code=previous_code,
+        previous_prompts=previous_prompts,
+    )
 
     t0 = time.monotonic()
     agy_model = _load_dotenv_key("AGY_MODEL") or DEFAULT_AGY_MODEL

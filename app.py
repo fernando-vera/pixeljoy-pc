@@ -314,12 +314,24 @@ def api_animation_auto():
 def api_animation_ai():
     body = request.get_json(silent=True) or {}
     prompt = str(body.get("prompt", "")).strip()
-    mode = "animate" if str(body.get("mode", "generate")).lower() == "animate" else "generate"
-    grid = body.get("grid") if mode == "animate" else None
+    raw_mode = str(body.get("mode", "generate")).lower()
+    mode = raw_mode if raw_mode in ("animate", "generate", "refine") else "generate"
+    grid = body.get("grid") if mode in ("animate", "refine") else None
+    previous_code = str(body.get("previous_code", "") or "")
+    previous_prompts = body.get("previous_prompts") if isinstance(body.get("previous_prompts"), list) else None
     num_frames = int(body.get("frames", 16))
     lw, lh = ble.logical_size()
     try:
-        res = ai_generate_or_animate(prompt, mode=mode, base_grid=grid, width=lw, height=lh, num_frames=num_frames)
+        res = ai_generate_or_animate(
+            prompt,
+            mode=mode,
+            base_grid=grid,
+            width=lw,
+            height=lh,
+            num_frames=num_frames,
+            previous_code=previous_code,
+            previous_prompts=previous_prompts,
+        )
         return jsonify({"ok": True, **res})
     except Exception as exc:
         return api_error(exc, 500)

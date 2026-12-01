@@ -501,6 +501,28 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             self.assertEqual(res.get_json()["provider"], "google-antigravity")
             self.assertEqual(len(res.get_json()["frames"]), 4)
 
+        # Refine mode passes previous_code and previous_prompts in prompt
+        captured = {}
+        def _fake_agy(prompt: str) -> str:
+            captured["prompt"] = prompt
+            return good_code
+
+        with patch.object(ai_animator, "call_antigravity_cli", side_effect=_fake_agy):
+            res_ref = client.post(
+                "/api/animation/ai",
+                json={
+                    "prompt": "keep the black rings around the eyes",
+                    "mode": "refine",
+                    "previous_code": extracted,
+                    "previous_prompts": ["animate the squid swimming"],
+                    "frames": 4,
+                },
+            )
+            self.assertEqual(res_ref.status_code, 200)
+            self.assertIn("Previous working Python code", captured["prompt"])
+            self.assertIn("animate the squid swimming", captured["prompt"])
+            self.assertIn("keep the black rings around the eyes", captured["prompt"])
+
         # Auto-fallback Google -> Claude Haiku
         with patch.object(ai_animator, "call_antigravity_cli", side_effect=RuntimeError("auth")), \
              patch.object(ai_animator, "call_claude_cli", return_value=good_code):
