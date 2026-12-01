@@ -430,8 +430,8 @@
           <button class="secondary icon-only" onclick="shiftFrame(0,1)" title="Shift Down">↓</button>
           <button class="secondary" onclick="flipFrame('h')" title="Flip Horizontal">Flip H</button>
           <button class="secondary" onclick="flipFrame('v')" title="Flip Vertical">Flip V</button>
-          <button class="secondary" onclick="clearGrid()" title="Clear only the current frame"><svg class="ic"><use href="#ic-trash"/></svg> Clear Frame</button>
-          <button class="danger" onclick="clearAllFrames()" title="Delete all frames, clear canvas, and reset AI context to start fresh"><svg class="ic"><use href="#ic-trash"/></svg> Clear All</button>
+          <button class="secondary" onclick="clearGrid()" title="Erase all pixels on this frame (keeps the frame in the timeline)"><svg class="ic"><use href="#ic-eraser"/></svg> Wipe</button>
+          <button class="secondary" onclick="clearAllFrames()" title="Start a brand-new blank project (removes all frames and resets AI context)"><svg class="ic"><use href="#ic-plus"/></svg> New Project</button>
         </div>
 
         <div class="matrix-wrap">
@@ -446,7 +446,7 @@
             <button class="secondary" onclick="duplicateCurrentFrame()" title="Duplicate the current frame"><svg class="ic"><use href="#ic-copy"/></svg> Duplicate</button>
             <button class="secondary icon-only" onclick="moveCurrentFrame(-1)" title="Move Frame Left">←</button>
             <button class="secondary icon-only" onclick="moveCurrentFrame(1)" title="Move Frame Right">→</button>
-            <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Current Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
+            <button class="danger" onclick="deleteCurrentFrame()" title="Delete this frame slot from the timeline"><svg class="ic"><use href="#ic-trash"/></svg> Del Frame</button>
             <span id="animPlaybackControls" class="row" style="gap:8px;">
               <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()" title="Play / Pause live animation preview"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
               <label title="Animation playback speed (0 = slowest, 100 = fastest)">Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;"></label>
