@@ -271,7 +271,12 @@ class RemoteListener:
 
     def handle_advert(self, local_name: str | None, manufacturer_data: dict[int, bytes], address: str) -> bool:
         """Process one BLE advertisement; returns True if a new deduplicated key press was handled."""
-        press = P.parse_remote_advert(local_name, manufacturer_data, address)
+        # On Windows WinRT, manufacturer_data (0x02CC) often arrives with local_name=None
+        # when the remote sends non-connectable adverts or splits ADV/SCAN_RSP.
+        eff_name = local_name
+        if not eff_name and P.REMOTE_COMPANY_ID in (manufacturer_data or {}):
+            eff_name = P.REMOTE_LOCAL_NAME
+        press = P.parse_remote_advert(eff_name, manufacturer_data, address)
         if not press:
             return False
         now = time.monotonic()
@@ -282,6 +287,7 @@ class RemoteListener:
             self._last_seq[press.remote_id] = (press.seq, now)
             key_name = P.REMOTE_KEYS.get(press.key, f"key_{press.key:02x}")
             target = self.mappings.get(key_name, "")
+            print(f"[remote] press key={key_name} (0x{press.key:02x}) seq={press.seq} -> {target or 'default'}", flush=True)
             self.last_press = {
                 "key": key_name,
                 "target": target or "(default hardware)",
@@ -310,7 +316,7 @@ class RemoteListener:
 
         async def _start_scanner() -> None:
             def _cb(device: Any, adv: Any) -> None:
-                self.handle_advert(adv.local_name, adv.manufacturer_data or {}, device.address)
+                self.handle_advert(adv.local_name or device.name, adv.manufacturer_data or {}, device.address)
 
             scanner = BleakScanner(detection_callback=_cb)
             await scanner.start()
