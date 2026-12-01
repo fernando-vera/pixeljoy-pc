@@ -10,6 +10,7 @@ import random
 import re
 import shutil
 import subprocess
+import time
 import urllib.request
 from collections import defaultdict
 from pathlib import Path
@@ -135,6 +136,17 @@ def build_prompt(user_prompt: str, mode: str, width: int, height: int, num_frame
     )
 
 
+_HARMLESS_IMPORT_RE = re.compile(
+    r"^\s*(?:import\s+(?:math|random|colorsys)(?:\s*,\s*(?:math|random|colorsys))*"
+    r"|from\s+(?:math|random|colorsys|PIL)\s+import\s+[A-Za-z0-9_,\s*]+)\s*$"
+)
+
+
+def _strip_harmless_imports(code: str) -> str:
+    """Strip safe stdlib/PIL imports that LLMs occasionally emit even when told globals are preloaded."""
+    return "\n".join(line for line in code.splitlines() if not _HARMLESS_IMPORT_RE.match(line))
+
+
 def execute_frame_script(
     code: str,
     base_img: Image.Image,
@@ -143,6 +155,7 @@ def execute_frame_script(
     num_frames: int = 16,
 ) -> list[list[list[list[int]]]]:
     """Run an LLM-generated render_frame() function inside a restricted namespace."""
+    code = _strip_harmless_imports(code)
     # Reject obvious escape attempts before exec
     for forbidden in ("import ", "__", "open(", "eval(", "exec(", "compile(", "getattr(", "setattr("):
         if forbidden in code:
@@ -170,16 +183,10 @@ def execute_frame_script(
     return frames
 
 
-def call_antigravity_cli(prompt: str, model: str | None = None, timeout: float = 75.0) -> str:
-    """Invoke Google Antigravity CLI (`agy`) using the user's signed-in Google account."""
-    exe = shutil.which("agy")
-    if not exe and os.name == "nt":
-        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
-        if candidate.exists():
-            exe = str(candidate)
-    if not exe:
-        raise RuntimeError("`agy` (Antigravity CLI) not found.")
-    mdl = model if model is not None else _load_dotenv_key("AGY_MODEL")
+DEFAULT_AGY_MODEL = "gemini-4-hydrogen-low"
+
+
+def _run_agy(exe: str, prompt: str, model: str, timeout: float) -> subprocess.CompletedProcess[str]:
     cmd = [
         exe,
         "-p",
@@ -190,9 +197,9 @@ def call_antigravity_cli(prompt: str, model: str | None = None, timeout: float =
         "--print-timeout",
         f"{int(timeout)}s",
     ]
-    if mdl:
-        cmd += ["--model", mdl]
-    proc = subprocess.run(
+    if model:
+        cmd += ["--model", model]
+    return subprocess.run(
         cmd,
         capture_output=True,
         text=True,
@@ -201,6 +208,22 @@ def call_antigravity_cli(prompt: str, model: str | None = None, timeout: float =
         timeout=timeout + 10,
         stdin=subprocess.DEVNULL,
     )
+
+
+def call_antigravity_cli(prompt: str, model: str | None = None, timeout: float = 65.0) -> str:
+    """Invoke Google Antigravity CLI (`agy`) using the user's signed-in Google account."""
+    exe = shutil.which("agy")
+    if not exe and os.name == "nt":
+        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "agy" / "bin" / "agy.exe"
+        if candidate.exists():
+            exe = str(candidate)
+    if not exe:
+        raise RuntimeError("`agy` (Antigravity CLI) not found.")
+    mdl = model if model is not None else (_load_dotenv_key("AGY_MODEL") or DEFAULT_AGY_MODEL)
+    proc = _run_agy(exe, prompt, mdl, timeout)
+    # If Google rotates model IDs, transparently retry once with agy's active default model
+    if proc.returncode != 0 and mdl and "invalid model selection" in (proc.stderr or proc.stdout or "").lower():
+        proc = _run_agy(exe, prompt, "", timeout)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()
         raise RuntimeError(f"Antigravity CLI failed (exit {proc.returncode}): {err[:240]}")
@@ -321,19 +344,28 @@ def ai_generate_or_animate(
     summary = summarize_drawing(base_img) if mode == "animate" else ""
     prompt = build_prompt(text, mode, width, height, num_frames, summary)
 
+    t0 = time.monotonic()
+    agy_model = _load_dotenv_key("AGY_MODEL") or DEFAULT_AGY_MODEL
     errors: list[str] = []
     providers = [
-        ("google-antigravity", lambda: call_antigravity_cli(prompt)),
-        ("claude-haiku", lambda: call_claude_cli(prompt)),
-        ("gemini-api", lambda: call_gemini_api(prompt)),
-        ("ollama", lambda: call_ollama(prompt)),
+        ("google-antigravity", agy_model, lambda: call_antigravity_cli(prompt)),
+        ("claude-haiku", "haiku", lambda: call_claude_cli(prompt)),
+        ("gemini-api", "gemini-2.5-flash", lambda: call_gemini_api(prompt)),
+        ("ollama", _load_dotenv_key("OLLAMA_MODEL") or "qwen2.5-coder:7b", lambda: call_ollama(prompt)),
     ]
-    for name, fn in providers:
+    for name, mdl, fn in providers:
         try:
             raw = fn()
             code = extract_python_code(raw)
             frames = execute_frame_script(code, base_img, width, height, num_frames=num_frames)
-            return {"frames": frames, "code": code, "mode": mode, "provider": name}
+            return {
+                "frames": frames,
+                "code": code,
+                "mode": mode,
+                "provider": name,
+                "model": mdl,
+                "elapsed_s": round(time.monotonic() - t0, 1),
+            }
         except Exception as exc:
             errors.append(f"{name}: {exc}")
 
@@ -346,6 +378,8 @@ def ai_generate_or_animate(
             "code": "",
             "mode": mode,
             "provider": f"script-fallback ({style})",
+            "model": style,
+            "elapsed_s": round(time.monotonic() - t0, 1),
             "fallback_reason": "; ".join(errors),
         }
 

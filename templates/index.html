@@ -440,6 +440,7 @@
           <button id="aiAnimBtn" onclick="runAiAnimation('animate')"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate Drawing</button>
           <button id="aiGenBtn" class="secondary" onclick="runAiAnimation('generate')"><svg class="ic"><use href="#ic-plus"/></svg> AI Generate New</button>
         </div>
+        <div id="aiStatusLine" class="hint" style="margin-top:6px;min-height:18px;font-size:0.8rem;"></div>
 
         <!-- Local Saved Animations & Drawings Library (Shared across PC, Phone, iPad) -->
         <div style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);">
@@ -1787,7 +1788,19 @@
       const prompt = (document.getElementById("aiPromptInput").value || "").trim();
       if (!prompt) return showToast("Enter a prompt first!", "err");
       const b1 = document.getElementById("aiAnimBtn"), b2 = document.getElementById("aiGenBtn");
+      const statusEl = document.getElementById("aiStatusLine");
       b1.disabled = true; b2.disabled = true;
+      const startedAt = Date.now();
+      const setStatus = (msg, color) => {
+        if (!statusEl) return;
+        statusEl.style.color = color || "var(--muted)";
+        statusEl.textContent = msg;
+      };
+      setStatus(`Working... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
+      const tick = setInterval(() => {
+        const secs = Math.floor((Date.now() - startedAt) / 1000);
+        setStatus(`Working... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
+      }, 1000);
       logMsg(`Asking AI (Google → Claude) to ${mode} "${prompt}"...`);
       showToast(`AI is ${mode === "animate" ? "animating" : "generating"}...`);
       try {
@@ -1804,12 +1817,18 @@
         if (!animPreviewPlaying) toggleAnimPreview();
         else { toggleAnimPreview(); toggleAnimPreview(); }
         const prov = data.provider || "ai";
-        logMsg(`AI ${mode}d ${animFrames.length} frames via ${prov}!`);
-        showToast(`Generated ${animFrames.length} frames (${prov})`);
+        const mdl = data.model ? ` (${data.model})` : "";
+        const secs = typeof data.elapsed_s === "number" ? data.elapsed_s : ((Date.now() - startedAt) / 1000).toFixed(1);
+        setStatus(`Done in ${secs}s via ${prov}${mdl} — ${animFrames.length} frames`, "#4ade80");
+        logMsg(`AI ${mode}d ${animFrames.length} frames via ${prov}${mdl} in ${secs}s!`);
+        showToast(`Done in ${secs}s (${prov}${mdl})`);
       } catch (e) {
+        const secs = ((Date.now() - startedAt) / 1000).toFixed(1);
+        setStatus(`Failed after ${secs}s: ${e.message}`, "#f87171");
         logMsg(`Error: ${e.message}`);
         showToast(e.message, "err");
       } finally {
+        clearInterval(tick);
         b1.disabled = false; b2.disabled = false;
       }
     }
