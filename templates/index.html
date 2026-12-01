@@ -208,15 +208,16 @@
       background: #000; touch-action: none; transform-origin: center center;
     }
     .pd-popover {
-      display: none; position: fixed; left: 10px; right: 10px; bottom: calc(56px + env(safe-area-inset-bottom));
+      display: none; position: fixed; left: 10px; right: 10px; max-width: 560px; margin: 0 auto;
+      bottom: calc(56px + env(safe-area-inset-bottom));
       z-index: 960; background: rgba(21, 25, 35, 0.96); backdrop-filter: blur(10px);
       border: 1px solid var(--border); border-radius: 12px; padding: 10px;
       box-shadow: 0 10px 30px rgba(0,0,0,0.6);
     }
     .pd-popover.open { display: grid; gap: 8px; }
     .pd-dock {
-      display: flex; align-items: center; justify-content: space-between; gap: 5px;
-      padding: 6px 8px; background: rgba(18, 22, 32, 0.96); touch-action: manipulation;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 6px 10px; background: rgba(18, 22, 32, 0.96); touch-action: manipulation;
       border-top: 1px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch;
     }
     .pd-dock button { min-height: 34px; padding: 5px 8px; font-size: 0.78rem; flex: 0 0 auto; justify-content: center; }
@@ -395,7 +396,7 @@
       <div class="card">
         <h2>
           <span>Sprite &amp; Frame Animation Studio (<span id="canvasDims">64×16</span>)</span>
-          <button class="secondary" onclick="openPhoneDrawMode()"><svg class="ic"><use href="#ic-brush"/></svg> Phone Draw Mode</button>
+          <button class="secondary" onclick="openPhoneDrawMode()" title="Open full-screen distraction-free Draw Mode"><svg class="ic"><use href="#ic-brush"/></svg> Draw Mode</button>
         </h2>
         <!-- Drawing tools -->
         <div class="row" style="margin-bottom: 10px;">
