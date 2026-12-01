@@ -246,6 +246,8 @@
       }
       .tabs::-webkit-scrollbar { display: none; }
       .tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 9px 12px; font-size: 0.84rem; }
+      .ai-studio-row > strong { flex: 0 0 100%; }
+      .ai-studio-row > input#aiPromptInput { flex: 1 1 100%; width: 100%; }
       button { min-height: 38px; padding: 7px 11px; }
       input[type="text"], input[type="number"], select { font-size: 16px; min-height: 38px; }
       .swatch { width: 26px; height: 26px; border-radius: 6px; }
@@ -467,7 +469,7 @@
         </div>
 
         <!-- AI Studio (Google -> Claude) -->
-        <div class="row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
+        <div class="row ai-studio-row" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);">
           <strong style="font-size:0.83rem; color:var(--accent);"><svg class="ic" style="vertical-align:-2px;margin-right:4px;"><use href="#ic-sparkles"/></svg>AI Studio:</strong>
           <input id="aiPromptInput" class="wide" type="text" placeholder="Describe an animation or follow-up edit (e.g. whale fighting squid)..." />
           <button id="aiAnimBtn" onclick="runAiAnimation('animate')" title="Animate your current drawing or layer an effect onto your current multi-frame sequence"><svg class="ic"><use href="#ic-sparkles"/></svg> AI Animate</button>
