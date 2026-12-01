@@ -874,13 +874,13 @@ class BleController:
         async def _add() -> list[dict[str, Any]]:
             pj = self._require_panel()
             existing = await pj.read_carousel()
-            dim = self._dim_factor()
+            dim = self.dim
             if frame_set.is_animated:
-                data, _ = frame_set.to_gif_bytes(self._orientation, colors=colors, dim=dim)
+                data, _ = frame_set.to_gif_bytes(self.orientation, colors=colors, dim=dim)
                 fname = P.file_name("gif")
                 ftype = 2  # GIF in PixelJoy carousel table
             else:
-                data = frame_set.to_png_bytes(self._orientation, dim=dim)
+                data = frame_set.to_png_bytes(self.orientation, dim=dim)
                 fname = P.file_name("png")
                 ftype = 1  # PNG in PixelJoy carousel table
             await pj.upload(fname, data)
