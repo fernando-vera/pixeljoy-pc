@@ -850,6 +850,14 @@ class BleController:
         items = self.run(self._require_panel().read_carousel(), timeout=15.0)
         return [{"name": it.name, "type": it.type, "play_cnt": it.play_cnt} for it in items]
 
+    def read_remote(self) -> dict[str, Any]:
+        async def _read() -> dict[str, Any]:
+            pj = self._require_panel()
+            await pj._write(P.frame(P.Cmd.READ_REMOTE, b"\x01"))
+            r = await pj._expect(cmd=P.Cmd.READ_REMOTE, timeout=4.0)
+            return {"hex": r.payload.hex(" "), "ascii": r.payload.decode("utf-8", "replace")}
+        return self.run(_read(), timeout=10.0)
+
     def clear_carousel(self) -> None:
         async def _clear() -> None:
             pj = self._require_panel()

@@ -177,6 +177,12 @@ def api_dim():
     return jsonify({"ok": True, "dim": pct})
 
 
+@app.get("/api/remote")
+@display_route(stop_shows=False, connect=True)
+def api_remote_read():
+    return jsonify({"ok": True, **ble.read_remote()})
+
+
 @app.get("/api/carousel")
 @display_route(stop_shows=False, connect=True)
 def api_carousel_list():
