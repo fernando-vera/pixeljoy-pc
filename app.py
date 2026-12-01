@@ -890,9 +890,4 @@ if __name__ == "__main__":
     print(f"PixelJoy Studio running locally at {local_url}")
     print(f"Network (Phone / iPad / PC):     http://{lan_ip}:5055")
     threading.Timer(0.8, lambda: webbrowser.open(local_url)).start()
-    try:
-        remote_listener.start()
-        print("Remote Button Override Listener: ON (listening for LZ remote)")
-    except Exception as exc:
-        print(f"Remote Button Override Listener skipped: {exc}")
     app.run(host="0.0.0.0", port=5055, debug=False, use_reloader=False)
