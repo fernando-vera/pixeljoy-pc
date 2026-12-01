@@ -152,6 +152,20 @@
     }
     .toast.ok { border-color: var(--ok); color: #86efac; }
     .toast.err { border-color: var(--err); color: #fca5a5; }
+    @keyframes pj-spin { to { transform: rotate(360deg); } }
+    .spin {
+      display: inline-block; width: 12px; height: 12px; border-radius: 50%;
+      border: 2px solid currentColor; border-top-color: transparent;
+      animation: pj-spin 0.65s linear infinite; vertical-align: -2px;
+    }
+    #activityPill {
+      display: none; align-items: center; gap: 6px;
+      font-size: 0.78rem; padding: 3px 10px; border-radius: 999px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--panel2); color: var(--accent);
+    }
+    #activityPill.busy { display: inline-flex; border-color: var(--accent); color: var(--accent); }
+    #activityPill.ok { display: inline-flex; border-color: var(--ok); color: #4ade80; }
+    #activityPill.err { display: inline-flex; border-color: var(--err); color: #f87171; }
 
     /* Dedicated Full-Screen Phone Draw Mode (Procreate-style: max canvas, compact floating dock) */
     #phoneDrawOverlay {
@@ -261,12 +275,13 @@
         <h1>PixelJoy Studio</h1>
         <span id="statusBadge" class="badge">Disconnected</span>
         <span id="lanBadge" class="badge" title="Open this URL on any phone, iPad, or PC on your Wi-Fi">LAN: ...</span>
+        <span id="activityPill" aria-live="polite"></span>
       </div>
       <div class="row">
-        <button id="scanBtn" onclick="scanDevices()"><svg class="ic"><use href="#ic-bt"/></svg> Scan BLE</button>
-        <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled>Disconnect</button>
-        <button class="success" onclick="setPower(true)" title="Power ON"><svg class="ic"><use href="#ic-power"/></svg> ON</button>
-        <button class="danger" onclick="setPower(false)" title="Power OFF"><svg class="ic"><use href="#ic-power"/></svg> OFF</button>
+        <button id="scanBtn" onclick="scanDevices()" title="Scan for nearby PixelJoy Bluetooth LED panels"><svg class="ic"><use href="#ic-bt"/></svg> Scan BLE</button>
+        <button id="disconnectBtn" class="secondary" onclick="disconnectDevice()" disabled title="Disconnect Bluetooth from the LED panel">Disconnect</button>
+        <button class="success" onclick="setPower(true)" title="Turn LED panel ON"><svg class="ic"><use href="#ic-power"/></svg> ON</button>
+        <button class="danger" onclick="setPower(false)" title="Turn LED panel OFF"><svg class="ic"><use href="#ic-power"/></svg> OFF</button>
         <label title="Hardware Brightness"><svg class="ic"><use href="#ic-sun"/></svg> <span id="brightVal">70</span>%
           <input id="brightness" type="range" min="1" max="100" value="70" style="width:68px;"
                  oninput="document.getElementById('brightVal').textContent=this.value"
@@ -278,10 +293,10 @@
                  onchange="setGlobalDim(this.value)" />
         </label>
         <div class="row" style="gap:4px;">
-          <button class="secondary orient-btn active" data-deg="0" onclick="setOrientation(0)">0°</button>
-          <button class="secondary orient-btn" data-deg="90" onclick="setOrientation(90)">90°</button>
-          <button class="secondary orient-btn" data-deg="180" onclick="setOrientation(180)">180°</button>
-          <button class="secondary orient-btn" data-deg="270" onclick="setOrientation(270)">270°</button>
+          <button class="secondary orient-btn active" data-deg="0" onclick="setOrientation(0)" title="Landscape 0° (64×16)">0°</button>
+          <button class="secondary orient-btn" data-deg="90" onclick="setOrientation(90)" title="Portrait 90° (16×64)">90°</button>
+          <button class="secondary orient-btn" data-deg="180" onclick="setOrientation(180)" title="Landscape Upside-Down 180°">180°</button>
+          <button class="secondary orient-btn" data-deg="270" onclick="setOrientation(270)" title="Portrait 270° (16×64)">270°</button>
         </div>
       </div>
     </div>
@@ -388,7 +403,8 @@
           <button class="secondary icon-only" onclick="shiftFrame(0,1)" title="Shift Down">↓</button>
           <button class="secondary" onclick="flipFrame('h')" title="Flip Horizontal">Flip H</button>
           <button class="secondary" onclick="flipFrame('v')" title="Flip Vertical">Flip V</button>
-          <button class="secondary" onclick="clearGrid()" title="Clear Frame"><svg class="ic"><use href="#ic-trash"/></svg> Clear</button>
+          <button class="secondary" onclick="clearGrid()" title="Clear only the current frame"><svg class="ic"><use href="#ic-trash"/></svg> Clear Frame</button>
+          <button class="danger" onclick="clearAllFrames()" title="Delete all frames, clear canvas, and reset AI context to start fresh"><svg class="ic"><use href="#ic-trash"/></svg> Clear All</button>
         </div>
 
         <div class="matrix-wrap">
@@ -399,25 +415,25 @@
         <div style="margin-top: 12px;">
           <div class="row" style="margin-bottom: 8px;">
             <strong style="font-size:0.85rem; color:var(--accent);">Frames (<span id="frameCountLabel">1</span>)</strong>
-            <button class="secondary" onclick="addBlankFrame()"><svg class="ic"><use href="#ic-plus"/></svg> New</button>
-            <button class="secondary" onclick="duplicateCurrentFrame()"><svg class="ic"><use href="#ic-copy"/></svg> Duplicate</button>
+            <button class="secondary" onclick="addBlankFrame()" title="Add a new blank frame after the current frame"><svg class="ic"><use href="#ic-plus"/></svg> New</button>
+            <button class="secondary" onclick="duplicateCurrentFrame()" title="Duplicate the current frame"><svg class="ic"><use href="#ic-copy"/></svg> Duplicate</button>
             <button class="secondary icon-only" onclick="moveCurrentFrame(-1)" title="Move Frame Left">←</button>
             <button class="secondary icon-only" onclick="moveCurrentFrame(1)" title="Move Frame Right">→</button>
-            <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
+            <button class="danger icon-only" onclick="deleteCurrentFrame()" title="Delete Current Frame"><svg class="ic"><use href="#ic-trash"/></svg></button>
             <span id="animPlaybackControls" class="row" style="gap:8px;">
-              <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
-              <label>Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;"></label>
-              <label><input id="animBounce" type="checkbox"> Bounce</label>
+              <button id="animPlayBtn" class="secondary" onclick="toggleAnimPreview()" title="Play / Pause live animation preview"><svg class="ic"><use href="#ic-play"/></svg> Play</button>
+              <label title="Animation playback speed (0 = slowest, 100 = fastest)">Speed <input id="animSpeed" type="number" min="0" max="100" value="35" style="width:60px;"></label>
+              <label title="Ping-pong playback (forward then reverse)"><input id="animBounce" type="checkbox"> Bounce</label>
             </span>
           </div>
           <div id="timeline" class="timeline"></div>
         </div>
 
         <div class="row" style="margin-top: 12px;">
-          <button class="secondary" onclick="sendPixels()"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
-          <button onclick="sendAnimation()"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
-          <button class="success" onclick="addDrawToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
-          <button class="secondary" onclick="exportSpriteGif()"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
+          <button class="secondary" onclick="sendPixels(this)" title="Send only the currently selected frame to the LED panel"><svg class="ic"><use href="#ic-send"/></svg> Send Frame</button>
+          <button onclick="sendAnimation(this)" title="Send all frames as a looping GIF to the LED panel"><svg class="ic"><use href="#ic-send"/></svg> Send Animation (GIF)</button>
+          <button class="success" onclick="addDrawToScene()" title="Add this drawing or animation to your Scene playlist"><svg class="ic"><use href="#ic-plus"/></svg> Add to Scene</button>
+          <button class="secondary" onclick="exportSpriteGif()" title="Download this animation as a GIF file"><svg class="ic"><use href="#ic-download"/></svg> Export GIF</button>
         </div>
 
         <!-- 1-Click Script Auto-Animate -->
@@ -1200,21 +1216,34 @@
       toggleAnimPreview();
     }
 
-    async function sendPixels() {
+    function clearAllFrames() {
+      if (animPreviewPlaying) toggleAnimPreview();
+      setEditorFrames([makeGrid(W, H)]);
+      document.getElementById("spriteNameInput").value = "";
+      resetAiContext();
+      logMsg("Cleared all frames — started fresh.");
+      actionFeedback.setPill("ok", "Started fresh", 1800);
+    }
+
+    async function sendPixels(btn) {
       try {
-        await postJson("/api/pixels", { grid: currentGrid() });
-        logMsg(`Frame #${currentFrameIdx + 1} sent.`);
+        await actionFeedback.run(btn, { busy: "Sending…", done: "Sent", pillDone: `Frame #${currentFrameIdx + 1} sent` }, async () => {
+          await postJson("/api/pixels", { grid: currentGrid() });
+          logMsg(`Frame #${currentFrameIdx + 1} sent.`);
+        });
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
-    async function sendAnimation() {
+    async function sendAnimation(btn) {
       try {
-        const data = await postJson("/api/animation", {
-          frames: animFrames,
-          speed: Number(document.getElementById("animSpeed").value),
-          bounce: document.getElementById("animBounce").checked,
+        await actionFeedback.run(btn, { busy: "Sending…", done: "Sent", pillBusy: `Sending ${animFrames.length}f…`, pillDone: `Animation sent (${animFrames.length}f)` }, async () => {
+          const data = await postJson("/api/animation", {
+            frames: animFrames,
+            speed: Number(document.getElementById("animSpeed").value),
+            bounce: document.getElementById("animBounce").checked,
+          });
+          logMsg(`Animation (${data.frames} frames) sent as GIF!`);
         });
-        logMsg(`Animation (${data.frames} frames) sent as GIF!`);
       } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
@@ -1714,13 +1743,60 @@
       renderSimFrame(fg, `Clock (Style ${document.getElementById("clockStyle").value})`);
     }
 
+    // --- Shared ActionFeedback Controller: spinner -> checkmark on buttons + single-slot top status pill ---
+    class ActionFeedback {
+      constructor() {
+        this._pillTimer = null;
+      }
+      setPill(state, text, autoHideMs = 0) {
+        const pill = document.getElementById("activityPill");
+        if (!pill) return;
+        clearTimeout(this._pillTimer);
+        if (!state) { pill.className = ""; pill.innerHTML = ""; return; }
+        pill.className = state;
+        const icon = state === "busy" ? `<span class="spin"></span> ` : state === "ok" ? "✓ " : "✕ ";
+        pill.innerHTML = `${icon}${text}`;
+        if (autoHideMs > 0) {
+          this._pillTimer = setTimeout(() => { pill.className = ""; pill.innerHTML = ""; }, autoHideMs);
+        }
+      }
+      async run(btn, { busy = "Sending…", done = "Sent", pillBusy = null, pillDone = null } = {}, fn) {
+        const origHtml = btn ? btn.innerHTML : null;
+        const origDisabled = btn ? btn.disabled : false;
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = `<span class="spin"></span> ${busy}`;
+        }
+        this.setPill("busy", pillBusy || busy);
+        try {
+          const res = await fn();
+          if (btn) btn.innerHTML = `✓ ${done}`;
+          this.setPill("ok", pillDone || done, 2200);
+          if (btn) setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = origDisabled; }, 1400);
+          return res;
+        } catch (e) {
+          if (btn) btn.innerHTML = `✕ Failed`;
+          this.setPill("err", "Failed", 3000);
+          if (btn) setTimeout(() => { btn.innerHTML = origHtml; btn.disabled = origDisabled; }, 1600);
+          throw e;
+        }
+      }
+    }
+    const actionFeedback = new ActionFeedback();
+
     function showToast(msg, kind = "ok") {
+      // Never stack green popups: route "ok" to the sleek single-slot top activity pill!
+      if (kind !== "err") {
+        actionFeedback.setPill("ok", msg, 2400);
+        return;
+      }
       const wrap = document.getElementById("toastWrap");
+      wrap.innerHTML = ""; // max 1 error toast at a time
       const el = document.createElement("div");
-      el.className = `toast ${kind}`;
+      el.className = "toast err";
       el.textContent = msg;
       wrap.appendChild(el);
-      setTimeout(() => el.remove(), 3500);
+      setTimeout(() => el.remove(), 4200);
     }
 
     function logMsg(msg) {
@@ -1860,13 +1936,16 @@
             : null;
       const seqLabel = baseFramesForCall ? ` (${baseFramesForCall.length}-frame sequence)` : "";
       const actionVerb = mode === "refine" ? "Refining" : mode === "animate" ? "Animating" : "Generating";
-      setStatus(`${actionVerb}${seqLabel}... 0s (Google Antigravity → Claude fallback)`, "var(--accent)");
-      const tick = setInterval(() => {
-        const secs = Math.floor((Date.now() - startedAt) / 1000);
+      const activeBtn = mode === "refine" ? b3 : mode === "animate" ? b1 : b2;
+      const origActiveHtml = activeBtn ? activeBtn.innerHTML : "";
+      const setBusy = (secs) => {
         setStatus(`${actionVerb}${seqLabel}... ${secs}s (Google Antigravity → Claude fallback)`, "var(--accent)");
-      }, 1000);
+        actionFeedback.setPill("busy", `AI ${actionVerb} ${secs}s…`);
+        if (activeBtn) activeBtn.innerHTML = `<span class="spin"></span> ${secs}s…`;
+      };
+      setBusy(0);
+      const tick = setInterval(() => setBusy(Math.floor((Date.now() - startedAt) / 1000)), 1000);
       logMsg(`Asking AI (Google → Claude) to ${mode}${seqLabel} "${prompt}"...`);
-      showToast(`AI is ${actionVerb.toLowerCase()}${seqLabel}...`);
       try {
         const payload = {
           prompt,
@@ -1902,6 +1981,7 @@
         showToast(e.message, "err");
       } finally {
         clearInterval(tick);
+        if (activeBtn && origActiveHtml) activeBtn.innerHTML = origActiveHtml;
         b1.disabled = false; b2.disabled = false;
         updateAiContextUi();
       }
@@ -1947,13 +2027,14 @@
           <strong>${s.name}</strong>
           <small>${kindLabel} · ${s.width}×${s.height}</small>
           <div class="row" style="margin-top:6px;gap:6px;">
-            <button style="flex:1;padding:4px 8px;font-size:0.78rem;" data-act="send">Send</button>
-            <button class="secondary" style="padding:4px 8px;font-size:0.78rem;" data-act="edit">Edit</button>
-            <button class="danger" style="padding:4px 8px;font-size:0.78rem;" data-act="del" title="Delete">×</button>
+            <button style="flex:1;padding:4px 8px;font-size:0.78rem;" data-act="send" title="Send '${s.name}' to the LED panel">Send</button>
+            <button class="secondary" style="padding:4px 8px;font-size:0.78rem;" data-act="edit" title="Load '${s.name}' into the Animate editor">Edit</button>
+            <button class="danger" style="padding:4px 8px;font-size:0.78rem;" data-act="del" title="Delete '${s.name}' from My Library">×</button>
           </div>
         `;
-        card.querySelector("img").onclick = () => sendSavedSprite(s.name);
-        card.querySelector('[data-act="send"]').onclick = () => sendSavedSprite(s.name);
+        const sendBtn = card.querySelector('[data-act="send"]');
+        card.querySelector("img").onclick = () => sendSavedSprite(s.name, sendBtn);
+        sendBtn.onclick = () => sendSavedSprite(s.name, sendBtn);
         card.querySelector('[data-act="edit"]').onclick = async () => {
           await loadSavedSprite(s.name);
           const drawBtn = Array.from(document.querySelectorAll(".tab-btn")).find(b => (b.getAttribute("onclick") || "").includes("'draw'"));
@@ -1964,16 +2045,15 @@
       });
     }
 
-    async function sendSavedSprite(name) {
+    async function sendSavedSprite(name, btn) {
       try {
-        showToast(`Sending "${name}"...`);
-        const d = await postJson(`/api/sprites/${encodeURIComponent(name)}/send`, {});
-        if (d.preview) playSimFrames(d.preview.frames, d.preview.delay_ms, `My Library: ${name}`);
-        logMsg(`Sent "${name}" from My Library to panel.`);
-        showToast(`Sent "${name}"!`);
+        await actionFeedback.run(btn, { busy: "Sending…", done: "Sent", pillBusy: `Sending "${name}"…`, pillDone: `Sent "${name}"` }, async () => {
+          const d = await postJson(`/api/sprites/${encodeURIComponent(name)}/send`, {});
+          if (d.preview) playSimFrames(d.preview.frames, d.preview.delay_ms, `My Library: ${name}`);
+          logMsg(`Sent "${name}" from My Library to panel.`);
+        });
       } catch (e) {
         logMsg(`Error: ${e.message}`);
-        showToast(e.message, "err");
       }
     }
 
@@ -2640,6 +2720,14 @@
     livePreview.bind("#animPlaybackControls", () => refreshAnimPreviewSpeed());
     livePreview.bind("#presetCard", () => { if (selectedPresetId) selectAndPreviewPreset(selectedPresetId); }, { debounceMs: 120 });
     livePreview.bind("#clockCard", () => previewClock());
+
+    // Ensure every button has a helpful tooltip even if not explicitly set
+    document.querySelectorAll("button").forEach(b => {
+      if (!b.getAttribute("title")) {
+        const label = (b.textContent || "").replace(/\s+/g, " ").trim();
+        if (label) b.setAttribute("title", label);
+      }
+    });
 
     resizeCanvas(W, H);
     refreshStatus();
