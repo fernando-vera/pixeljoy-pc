@@ -15,7 +15,7 @@ from flask import Flask, Response, jsonify, render_template, request
 from ai_animator import ai_generate_or_animate
 from controller import BleController, auto_animate_grid, grids_to_frame_set, parse_hex_color, render_scoreboard_frame
 from presets import PresetEffectFactory
-from runners import ScenePlayer, TimerRunner
+from runners import RemoteListener, ScenePlayer, TimerRunner
 from widgets import NotificationManager, PomodoroRunner, SystemMonitorRunner, fetch_weather_text
 
 app = Flask(__name__)
@@ -33,6 +33,53 @@ _AUDIO_STREAM_ACTIVE: bool = False
 SAVED_SPRITES_DIR = Path(__file__).resolve().parent / "saved_sprites"
 SAVED_SPRITES_DIR.mkdir(exist_ok=True)
 CAROUSEL_MAP_FILE = SAVED_SPRITES_DIR / "_carousel_map.json"
+REMOTE_MAP_FILE = SAVED_SPRITES_DIR / "_remote_map.json"
+
+
+def _load_remote_map() -> dict[str, str]:
+    if REMOTE_MAP_FILE.exists():
+        try:
+            data = json.loads(REMOTE_MAP_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items()}
+        except Exception:
+            pass
+    return {}
+
+
+def _save_remote_map(mapping: dict[str, str]) -> None:
+    REMOTE_MAP_FILE.write_text(json.dumps(mapping, indent=2), encoding="utf-8")
+
+
+def _dispatch_remote_override(key_name: str, target: str) -> None:
+    _stop_background_shows()
+    _auto_connect_if_needed()
+    if target.startswith("sprite:"):
+        safe = _safe_sprite_name(target.split(":", 1)[1])
+        path = SAVED_SPRITES_DIR / f"{safe}.json"
+        if not path.exists():
+            raise FileNotFoundError(f"Sprite '{safe}' not found")
+        d = json.loads(path.read_text(encoding="utf-8"))
+        frames = d.get("frames") or []
+        if not frames:
+            raise ValueError("Sprite has no frames")
+        fs = grids_to_frame_set(
+            frames,
+            int(d.get("width", 64)),
+            int(d.get("height", 16)),
+            speed=int(d.get("speed", 35)),
+            bounce=bool(d.get("bounce", False)),
+        )
+        ble.run(ble._send_frame_set(fs, colors=64), timeout=35.0)
+    elif target.startswith("preset:"):
+        pid = target.split(":", 1)[1]
+        lw, lh = ble.logical_size()
+        fs = PresetEffectFactory.get(pid).render(lw, lh, speed=50)
+        ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
+
+
+remote_listener = RemoteListener(ble, _dispatch_remote_override)
+remote_listener.set_mappings(_load_remote_map())
 
 
 def _load_carousel_map() -> dict[str, str]:
@@ -208,6 +255,30 @@ def api_dim():
 @display_route(stop_shows=False, connect=True)
 def api_remote_read():
     return jsonify({"ok": True, **ble.read_remote()})
+
+
+@app.get("/api/remote/listener")
+def api_remote_listener_status():
+    return jsonify({"ok": True, **remote_listener.status()})
+
+
+@app.post("/api/remote/listener/start")
+@display_route(stop_shows=False, connect=False)
+def api_remote_listener_start():
+    return jsonify({"ok": True, **remote_listener.start()})
+
+
+@app.post("/api/remote/listener/stop")
+def api_remote_listener_stop():
+    return jsonify({"ok": True, **remote_listener.stop()})
+
+
+@app.post("/api/remote/mappings")
+def api_remote_mappings():
+    body = request.get_json(silent=True) or {}
+    saved = remote_listener.set_mappings(body.get("mappings") or {})
+    _save_remote_map(saved)
+    return jsonify({"ok": True, **remote_listener.status()})
 
 
 @app.get("/api/carousel")
@@ -819,4 +890,9 @@ if __name__ == "__main__":
     print(f"PixelJoy Studio running locally at {local_url}")
     print(f"Network (Phone / iPad / PC):     http://{lan_ip}:5055")
     threading.Timer(0.8, lambda: webbrowser.open(local_url)).start()
+    try:
+        remote_listener.start()
+        print("Remote Button Override Listener: ON (listening for LZ remote)")
+    except Exception as exc:
+        print(f"Remote Button Override Listener skipped: {exc}")
     app.run(host="0.0.0.0", port=5055, debug=False, use_reloader=False)

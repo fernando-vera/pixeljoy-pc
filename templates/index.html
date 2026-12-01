@@ -636,6 +636,18 @@
           <span class="hint" style="margin:0;grid-column:1/-1;">Click <strong>Read Panel</strong> to see what's currently stored inside your LED panel, or click <strong>+ Panel</strong> on any item above to add it.</span>
         </div>
       </div>
+
+      <div class="card">
+        <h2>
+          <span>Physical Remote Override (PC Listener) <span id="remoteListenerBadge" class="badge" style="margin-left:6px;">Checking...</span></span>
+          <div class="row" style="gap:6px;">
+            <span id="remoteLastPress" class="hint" style="margin:0;font-size:0.78rem;"></span>
+            <button id="remoteToggleBtn" class="secondary" onclick="toggleRemoteListener(this)" title="Turn the PC Bluetooth listener for your physical LZ remote ON or OFF">Toggle Listener</button>
+          </div>
+        </h2>
+        <div id="remoteMapGrid" class="grid3" style="gap:8px;"></div>
+        <div class="hint">Map any of the 9 buttons on your physical remote (<strong>1, 2, 3</strong> + the 6 yellow sign buttons) to any <strong>My Library</strong> item or <strong>Preset</strong> while PixelJoy Studio is running.</div>
+      </div>
     </div>
 
     <!-- TAB 5: SCENES (PLAYLIST SEQUENCER) -->
@@ -1509,6 +1521,8 @@
     async function loadPresets() {
       const res = await fetch("/api/presets");
       const data = await res.json();
+      cachedPresetsList = data.presets || [];
+      renderRemoteMapGrid();
       const grid = document.getElementById("presetGrid");
       grid.innerHTML = "";
       (data.presets || []).forEach(p => {
@@ -2173,10 +2187,89 @@
       }
     }
 
+    let remoteState = { running: false, mappings: {}, keys: [] };
+    let cachedPresetsList = [];
+
+    async function loadRemoteListener() {
+      try {
+        const d = await (await fetch("/api/remote/listener")).json();
+        if (!d.ok) return;
+        remoteState = d;
+        const badge = document.getElementById("remoteListenerBadge");
+        const btn = document.getElementById("remoteToggleBtn");
+        const lastEl = document.getElementById("remoteLastPress");
+        if (badge) {
+          badge.textContent = d.running ? "Listening (ON)" : "Paused (OFF)";
+          badge.classList.toggle("ok", !!d.running);
+        }
+        if (btn) {
+          btn.textContent = d.running ? "Turn OFF" : "Turn ON";
+          btn.className = d.running ? "secondary" : "success";
+        }
+        if (lastEl && d.last_press) {
+          lastEl.textContent = `Last: ${d.last_press.key} → ${d.last_press.target} (${d.last_press.time})`;
+        }
+        renderRemoteMapGrid();
+      } catch (_) {}
+    }
+
+    function renderRemoteMapGrid() {
+      const grid = document.getElementById("remoteMapGrid");
+      if (!grid || !remoteState.keys || !remoteState.keys.length) return;
+      grid.innerHTML = "";
+      const options = [
+        { val: "", label: "(Default Hardware)" },
+        ...cachedUserSprites.map(s => ({ val: `sprite:${s.name}`, label: `Library: ${s.name}` })),
+        ...cachedPresetsList.map(p => ({ val: `preset:${p.id}`, label: `Preset: ${p.name}` })),
+      ];
+      remoteState.keys.forEach(k => {
+        const card = document.createElement("div");
+        card.className = "mini-lib-card";
+        card.style.cursor = "default";
+        const selVal = (remoteState.mappings && remoteState.mappings[k.id]) || "";
+        const lbl = document.createElement("div");
+        lbl.style.cssText = "font-size:0.78rem;font-weight:700;color:var(--text);";
+        lbl.textContent = k.label;
+        const sel = document.createElement("select");
+        sel.style.cssText = "width:100%;font-size:0.76rem;padding:4px 6px;";
+        options.forEach(o => {
+          const opt = document.createElement("option");
+          opt.value = o.val;
+          opt.textContent = o.label;
+          if (o.val === selVal) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.onchange = async () => {
+          const next = { ...(remoteState.mappings || {}) };
+          if (sel.value) next[k.id] = sel.value;
+          else delete next[k.id];
+          try {
+            const d = await postJson("/api/remote/mappings", { mappings: next });
+            remoteState = d;
+            actionFeedback.setPill("ok", `Mapped ${k.label}`, 1600);
+          } catch (e) { logMsg(`Error: ${e.message}`); }
+        };
+        card.append(lbl, sel);
+        grid.appendChild(card);
+      });
+    }
+
+    async function toggleRemoteListener(btn) {
+      const url = remoteState.running ? "/api/remote/listener/stop" : "/api/remote/listener/start";
+      try {
+        await actionFeedback.run(btn, { busy: "...", done: remoteState.running ? "OFF" : "ON" }, async () => {
+          const d = await postJson(url, {});
+          remoteState = d;
+        });
+        loadRemoteListener();
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
     async function loadSavedSprites() {
       try {
         const data = await (await fetch("/api/sprites")).json();
         cachedUserSprites = data.sprites || [];
+        renderRemoteMapGrid();
         const cntEl = document.getElementById("libraryCount");
         if (cntEl) cntEl.textContent = String(cachedUserSprites.length);
         const qCnt = document.getElementById("quickLibCount");
@@ -2840,6 +2933,7 @@
     refreshStatus();
     loadPresets();
     loadSavedSprites();
+    loadRemoteListener();
     renderSceneList();
     scheduleTextPreview(0);
   </script>

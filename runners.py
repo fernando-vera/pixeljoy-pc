@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
+
+from bleak import BleakScanner
+from pixeljoy import protocol as P
 
 from controller import BleController, DisplayFrameSet, TextEffectFactory, TextRequest, parse_hex_color
 from presets import PresetEffectFactory
@@ -230,3 +233,121 @@ class ScenePlayer:
         with self._lock:
             self.playing = False
             self.current_index = -1
+
+
+MAPPABLE_REMOTE_KEYS: list[dict[str, str]] = [
+    {"id": "button_1", "label": "1"},
+    {"id": "button_2", "label": "2"},
+    {"id": "button_3", "label": "3"},
+    {"id": "sign_left", "label": "↰ Turn Left"},
+    {"id": "sign_no_high_beam", "label": "No High Beam"},
+    {"id": "sign_right", "label": "↱ Turn Right"},
+    {"id": "sign_warning", "label": "⚠ Warning"},
+    {"id": "sign_baby", "label": "Baby on Board"},
+    {"id": "sign_no_horn", "label": "No Horn"},
+]
+
+
+class RemoteListener:
+    """Passive BLE scanner for the 21-key 'LZ' remote that overrides mapped buttons on the panel."""
+
+    def __init__(self, ble: BleController, on_action: Callable[[str, str], None]) -> None:
+        self._ble = ble
+        self._on_action = on_action
+        self._lock = threading.Lock()
+        self._scanner: BleakScanner | None = None
+        self.running: bool = False
+        self.mappings: dict[str, str] = {}
+        self.last_press: dict[str, Any] | None = None
+        self.last_error: str | None = None
+        self._last_seq: dict[str, tuple[int, float]] = {}
+
+    def set_mappings(self, mappings: dict[str, str]) -> dict[str, str]:
+        valid = {k["id"] for k in MAPPABLE_REMOTE_KEYS}
+        cleaned = {str(k): str(v).strip() for k, v in (mappings or {}).items() if str(k) in valid and str(v).strip()}
+        with self._lock:
+            self.mappings = cleaned
+        return dict(cleaned)
+
+    def handle_advert(self, local_name: str | None, manufacturer_data: dict[int, bytes], address: str) -> bool:
+        """Process one BLE advertisement; returns True if a new deduplicated key press was handled."""
+        press = P.parse_remote_advert(local_name, manufacturer_data, address)
+        if not press:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            prev = self._last_seq.get(press.remote_id)
+            if prev and prev[0] == press.seq and (now - prev[1]) < 1.5:
+                return False
+            self._last_seq[press.remote_id] = (press.seq, now)
+            key_name = P.REMOTE_KEYS.get(press.key, f"key_{press.key:02x}")
+            target = self.mappings.get(key_name, "")
+            self.last_press = {
+                "key": key_name,
+                "target": target or "(default hardware)",
+                "remote_id": press.remote_id,
+                "time": time.strftime("%I:%M:%S %p"),
+            }
+            self.last_error = None
+
+        if target:
+            def _dispatch() -> None:
+                # Let the panel settle after receiving the remote's own broadcast before overriding
+                time.sleep(0.28)
+                try:
+                    self._on_action(key_name, target)
+                except Exception as exc:
+                    with self._lock:
+                        self.last_error = str(exc)
+
+            threading.Thread(target=_dispatch, daemon=True).start()
+        return True
+
+    def start(self) -> dict[str, Any]:
+        with self._lock:
+            if self.running:
+                return self.status()
+
+        async def _start_scanner() -> None:
+            def _cb(device: Any, adv: Any) -> None:
+                self.handle_advert(adv.local_name, adv.manufacturer_data or {}, device.address)
+
+            scanner = BleakScanner(detection_callback=_cb)
+            await scanner.start()
+            self._scanner = scanner
+
+        self._ble.run(_start_scanner(), timeout=10.0)
+        with self._lock:
+            self.running = True
+            self.last_error = None
+        return self.status()
+
+    def stop(self) -> dict[str, Any]:
+        with self._lock:
+            if not self.running:
+                return self.status()
+
+        async def _stop_scanner() -> None:
+            if self._scanner is not None:
+                try:
+                    await self._scanner.stop()
+                finally:
+                    self._scanner = None
+
+        try:
+            self._ble.run(_stop_scanner(), timeout=8.0)
+        except Exception:
+            pass
+        with self._lock:
+            self.running = False
+        return self.status()
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "running": self.running,
+                "mappings": dict(self.mappings),
+                "last_press": dict(self.last_press) if self.last_press else None,
+                "last_error": self.last_error,
+                "keys": MAPPABLE_REMOTE_KEYS,
+            }

@@ -563,6 +563,29 @@ class TestWidgetsScoreboardAudioAndAlerts(unittest.TestCase):
             self.assertIn("script-fallback", res2.get_json()["provider"])
             self.assertEqual(len(res2.get_json()["frames"]), 6)
 
+    def test_remote_listener_dedup_and_mappings_endpoints(self) -> None:
+        from runners import RemoteListener
+        from pixeljoy import protocol as P
+
+        dispatched = []
+        rl = RemoteListener(web_app.ble, lambda k, t: dispatched.append((k, t)))
+        rl.set_mappings({"button_1": "sprite:Whale_vs_Squid", "sign_baby": "preset:matrix"})
+        # Simulate LZ remote BLE advert: seq=7, id=2 bytes, key=0x0D (button_1)
+        adv = {P.REMOTE_COMPANY_ID: bytes([7, 0x11, 0x22, 0x0D, 0, 0, 0, 0])}
+        self.assertTrue(rl.handle_advert(P.REMOTE_LOCAL_NAME, adv, "AA:BB:CC:DD:EE:FF"))
+        # Duplicate burst with same seq is deduplicated
+        self.assertFalse(rl.handle_advert(P.REMOTE_LOCAL_NAME, adv, "AA:BB:CC:DD:EE:FF"))
+        self.assertEqual(rl.status()["last_press"]["key"], "button_1")
+
+        client = web_app.app.test_client()
+        st = client.get("/api/remote/listener")
+        self.assertEqual(st.status_code, 200)
+        self.assertIn("keys", st.get_json())
+        with patch.object(web_app, "_save_remote_map"):
+            mp = client.post("/api/remote/mappings", json={"mappings": {"button_1": "preset:rainbow"}})
+            self.assertEqual(mp.status_code, 200)
+            self.assertEqual(mp.get_json()["mappings"]["button_1"], "preset:rainbow")
+
 
 if __name__ == "__main__":
     unittest.main()
