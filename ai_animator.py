@@ -170,7 +170,7 @@ def execute_frame_script(
     return frames
 
 
-def call_antigravity_cli(prompt: str, model: str = "gemini-3.8-flash-low", timeout: float = 75.0) -> str:
+def call_antigravity_cli(prompt: str, model: str | None = None, timeout: float = 75.0) -> str:
     """Invoke Google Antigravity CLI (`agy`) using the user's signed-in Google account."""
     exe = shutil.which("agy")
     if not exe and os.name == "nt":
@@ -179,20 +179,19 @@ def call_antigravity_cli(prompt: str, model: str = "gemini-3.8-flash-low", timeo
             exe = str(candidate)
     if not exe:
         raise RuntimeError("`agy` (Antigravity CLI) not found.")
+    mdl = model if model is not None else _load_dotenv_key("AGY_MODEL")
     cmd = [
         exe,
         "-p",
         prompt,
         "--output-format",
         "text",
-        "--effort",
-        "low",
         "--disable-slash-commands",
         "--print-timeout",
         f"{int(timeout)}s",
     ]
-    if model:
-        cmd += ["--model", model]
+    if mdl:
+        cmd += ["--model", mdl]
     proc = subprocess.run(
         cmd,
         capture_output=True,
