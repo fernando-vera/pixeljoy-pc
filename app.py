@@ -354,7 +354,7 @@ def api_list_sprites():
                     "kind": "animation" if frame_count > 1 else "image",
                     "width": d.get("width", 64),
                     "height": d.get("height", 16),
-                    "speed": d.get("speed", 55),
+                    "speed": d.get("speed", 35),
                     "bounce": bool(d.get("bounce", False)),
                     "updated": int(p.stat().st_mtime),
                 }
@@ -381,7 +381,7 @@ def api_sprite_thumb(name: str):
                 frames,
                 int(d.get("width", 64)),
                 int(d.get("height", 16)),
-                speed=int(d.get("speed", 55)),
+                speed=int(d.get("speed", 35)),
                 bounce=bool(d.get("bounce", False)),
             )
             gif_bytes, _ = fs.to_gif_bytes(orientation=0, colors=64)
@@ -405,7 +405,7 @@ def api_send_sprite(name: str):
         frames = d.get("frames") or []
         if not frames:
             return api_error(ValueError("Sprite has no frames"), 400)
-        speed = int(body.get("speed", d.get("speed", 55)))
+        speed = int(body.get("speed", d.get("speed", 35)))
         bounce = bool(body.get("bounce", d.get("bounce", False)))
         fs = grids_to_frame_set(
             frames,
@@ -432,7 +432,7 @@ def api_save_sprite():
         "name": name,
         "width": int(body.get("width", lw)),
         "height": int(body.get("height", lh)),
-        "speed": int(body.get("speed", 55)),
+        "speed": int(body.get("speed", 35)),
         "bounce": bool(body.get("bounce", False)),
         "frames": frames,
     }
