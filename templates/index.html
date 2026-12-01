@@ -562,7 +562,7 @@
         <div class="row" style="margin-top:12px;">
           <button onclick="sendSelectedPreset()"><svg class="ic"><use href="#ic-send"/></svg> Send Preset</button>
           <button class="success" onclick="addPresetToScene()"><svg class="ic"><use href="#ic-plus"/></svg> Add Preset to Scene</button>
-          <button class="secondary" onclick="resumeCarousel()"><svg class="ic"><use href="#ic-play"/></svg> Resume Onboard Carousel</button>
+          <button class="secondary" onclick="resumeCarousel()" title="Tell the LED panel to resume cycling through animations stored inside its own built-in hardware memory"><svg class="ic"><use href="#ic-play"/></svg> Resume Onboard Carousel</button>
         </div>
       </div>
 
@@ -2758,14 +2758,6 @@
     livePreview.bind("#animPlaybackControls", () => refreshAnimPreviewSpeed());
     livePreview.bind("#presetCard", () => { if (selectedPresetId) selectAndPreviewPreset(selectedPresetId); }, { debounceMs: 120 });
     livePreview.bind("#clockCard", () => previewClock());
-
-    // Ensure every button has a helpful tooltip even if not explicitly set
-    document.querySelectorAll("button").forEach(b => {
-      if (!b.getAttribute("title")) {
-        const label = (b.textContent || "").replace(/\s+/g, " ").trim();
-        if (label) b.setAttribute("title", label);
-      }
-    });
 
     resizeCanvas(W, H);
     refreshStatus();
