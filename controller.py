@@ -846,6 +846,42 @@ class BleController:
         items = self.run(self._require_panel().resume_carousel(), timeout=15.0)
         return len(items)
 
+    def read_carousel(self) -> list[dict[str, Any]]:
+        items = self.run(self._require_panel().read_carousel(), timeout=15.0)
+        return [{"name": it.name, "type": it.type, "play_cnt": it.play_cnt} for it in items]
+
+    def clear_carousel(self) -> None:
+        async def _clear() -> None:
+            pj = self._require_panel()
+            await pj._send_cmd(P.Cmd.CLEAR_CAROUSEL, b"\x01")
+        self.run(_clear(), timeout=15.0)
+
+    def add_frame_set_to_carousel(
+        self,
+        frame_set: DisplayFrameSet,
+        play_cnt: int = 3,
+        colors: int = 64,
+    ) -> list[dict[str, Any]]:
+        """Upload a DisplayFrameSet into the panel's onboard flash memory and append it to the carousel."""
+        async def _add() -> list[dict[str, Any]]:
+            pj = self._require_panel()
+            existing = await pj.read_carousel()
+            dim = self._dim_factor()
+            if frame_set.is_animated:
+                data, _ = frame_set.to_gif_bytes(self._orientation, colors=colors, dim=dim)
+                fname = P.file_name("gif")
+                ftype = 2  # GIF in PixelJoy carousel table
+            else:
+                data = frame_set.to_png_bytes(self._orientation, dim=dim)
+                fname = P.file_name("png")
+                ftype = 1  # PNG in PixelJoy carousel table
+            await pj.upload(fname, data)
+            new_item = P.CarouselItem(name=fname, type=ftype, play_cnt=max(1, min(99, int(play_cnt))))
+            updated = list(existing) + [new_item]
+            await pj._send_cmd(P.Cmd.PLAY_CAROUSEL, P.play_carousel_payload(updated))
+            return [{"name": it.name, "type": it.type, "play_cnt": it.play_cnt} for it in updated]
+        return self.run(_add(), timeout=35.0)
+
     def show_clock(self, style: int, h24: bool, date: bool, color: tuple[int, int, int]) -> None:
         self.run(self._show_clock(style, h24, date, color))
 

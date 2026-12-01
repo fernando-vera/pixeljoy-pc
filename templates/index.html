@@ -620,7 +620,21 @@
           </div>
         </h2>
         <div id="userLibraryGrid" class="grid3"></div>
-        <div class="hint">Save any multi-frame AI animation or drawing from <strong>Draw &amp; Animate</strong> → <strong>Save to My Library (All Frames)</strong> and it will appear here with a live animated thumbnail for 1-click playback.</div>
+        <div class="hint">Save any animation or drawing from <strong>Animate</strong> → <strong>Save to Library</strong>. Click <strong>+ Carousel</strong> on any card to store it in the LED panel's built-in flash memory (plays even when your PC is off!).</div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Onboard Panel Carousel (Built-in Hardware Memory)</span>
+          <div class="row" style="gap:6px;">
+            <button class="secondary" onclick="refreshPanelCarousel(this)" title="Read what is currently stored in the LED panel's onboard carousel">Read Panel</button>
+            <button class="success" onclick="resumeCarousel()" title="Start cycling through the items stored in the panel's flash memory"><svg class="ic"><use href="#ic-play"/></svg> Play Carousel</button>
+            <button class="danger" onclick="clearPanelCarousel(this)" title="Clear all items from the LED panel's onboard carousel">Clear Carousel</button>
+          </div>
+        </h2>
+        <div id="panelCarouselList" class="row" style="gap:6px;">
+          <span class="hint" style="margin:0;">Click <strong>Read Panel</strong> to see what's currently stored inside your LED panel, or click <strong>+ Carousel</strong> on any item above to add it.</span>
+        </div>
       </div>
     </div>
 
@@ -2067,15 +2081,18 @@
                style="width:100%;height:48px;object-fit:contain;image-rendering:pixelated;background:#000;border-radius:6px;border:1px solid #222;cursor:pointer;" />
           <strong>${s.name}</strong>
           <small>${kindLabel} · ${s.width}×${s.height}</small>
-          <div class="row" style="margin-top:6px;gap:6px;">
-            <button style="flex:1;padding:4px 8px;font-size:0.78rem;" data-act="send" title="Send '${s.name}' to the LED panel">Send</button>
-            <button class="secondary" style="padding:4px 8px;font-size:0.78rem;" data-act="edit" title="Load '${s.name}' into the Animate editor">Edit</button>
-            <button class="danger" style="padding:4px 8px;font-size:0.78rem;" data-act="del" title="Delete '${s.name}' from My Library">×</button>
+          <div class="row" style="margin-top:6px;gap:5px;">
+            <button style="flex:1;padding:4px 7px;font-size:0.76rem;" data-act="send" title="Send '${s.name}' to the LED panel">Send</button>
+            <button class="success" style="padding:4px 7px;font-size:0.76rem;" data-act="carousel" title="Upload '${s.name}' into the panel's built-in flash carousel (plays without PC)">+ Carousel</button>
+            <button class="secondary" style="padding:4px 7px;font-size:0.76rem;" data-act="edit" title="Load '${s.name}' into the Animate editor">Edit</button>
+            <button class="danger" style="padding:4px 7px;font-size:0.76rem;" data-act="del" title="Delete '${s.name}' from My Library">×</button>
           </div>
         `;
         const sendBtn = card.querySelector('[data-act="send"]');
+        const carBtn = card.querySelector('[data-act="carousel"]');
         card.querySelector("img").onclick = () => sendSavedSprite(s.name, sendBtn);
         sendBtn.onclick = () => sendSavedSprite(s.name, sendBtn);
+        carBtn.onclick = () => addSpriteToPanelCarousel(s.name, carBtn);
         card.querySelector('[data-act="edit"]').onclick = async () => {
           await loadSavedSprite(s.name);
           const drawBtn = Array.from(document.querySelectorAll(".tab-btn")).find(b => (b.getAttribute("onclick") || "").includes("'draw'"));
@@ -2084,6 +2101,54 @@
         card.querySelector('[data-act="del"]').onclick = () => deleteSavedSprite(s.name);
         grid.appendChild(card);
       });
+    }
+
+    function renderPanelCarousel(items) {
+      const el = document.getElementById("panelCarouselList");
+      if (!el) return;
+      el.innerHTML = "";
+      if (!items || !items.length) {
+        el.innerHTML = `<span class="hint" style="margin:0;">Panel carousel is empty. Click <strong>+ Carousel</strong> on any item above to store it on the panel!</span>`;
+        return;
+      }
+      items.forEach((it, idx) => {
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.style.color = "var(--text)";
+        badge.textContent = `#${idx + 1} ${it.name} (type ${it.type}, ×${it.play_cnt})`;
+        el.appendChild(badge);
+      });
+    }
+
+    async function refreshPanelCarousel(btn) {
+      try {
+        await actionFeedback.run(btn, { busy: "Reading…", done: "Loaded", pillBusy: "Reading panel carousel…", pillDone: "Panel carousel loaded" }, async () => {
+          const d = await (await fetch("/api/carousel")).json();
+          if (!d.ok) throw new Error(d.error || "Read failed");
+          renderPanelCarousel(d.items);
+          logMsg(`Panel carousel has ${(d.items || []).length} item(s).`);
+        });
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function addSpriteToPanelCarousel(name, btn) {
+      try {
+        await actionFeedback.run(btn, { busy: "Saving…", done: "Added", pillBusy: `Uploading "${name}" to panel…`, pillDone: `Added "${name}" to panel carousel` }, async () => {
+          const d = await postJson("/api/carousel/add", { sprite: name, play_cnt: 3 });
+          renderPanelCarousel(d.items);
+          logMsg(`Uploaded "${name}" to panel onboard carousel (${(d.items || []).length} total).`);
+        });
+      } catch (e) { logMsg(`Error: ${e.message}`); }
+    }
+
+    async function clearPanelCarousel(btn) {
+      try {
+        await actionFeedback.run(btn, { busy: "Clearing…", done: "Cleared", pillBusy: "Clearing panel carousel…", pillDone: "Panel carousel cleared" }, async () => {
+          const d = await postJson("/api/carousel/clear", {});
+          renderPanelCarousel(d.items);
+          logMsg("Cleared panel onboard carousel.");
+        });
+      } catch (e) { logMsg(`Error: ${e.message}`); }
     }
 
     async function sendSavedSprite(name, btn) {

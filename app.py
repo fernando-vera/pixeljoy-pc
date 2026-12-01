@@ -177,6 +177,47 @@ def api_dim():
     return jsonify({"ok": True, "dim": pct})
 
 
+@app.get("/api/carousel")
+@display_route(stop_shows=False, connect=True)
+def api_carousel_list():
+    items = ble.read_carousel()
+    return jsonify({"ok": True, "items": items})
+
+
+@app.post("/api/carousel/add")
+@display_route()
+def api_carousel_add():
+    body = request.get_json(silent=True) or {}
+    sprite_name = str(body.get("sprite", "")).strip()
+    play_cnt = int(body.get("play_cnt", 3))
+    if not sprite_name:
+        raise ValueError("Missing sprite name")
+    safe = _safe_sprite_name(sprite_name)
+    path = SAVED_SPRITES_DIR / f"{safe}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"Sprite '{sprite_name}' not found")
+    d = json.loads(path.read_text(encoding="utf-8"))
+    frames = d.get("frames") or []
+    if not frames:
+        raise ValueError("Sprite has no frames")
+    fs = grids_to_frame_set(
+        frames,
+        int(d.get("width", 64)),
+        int(d.get("height", 16)),
+        speed=int(body.get("speed", d.get("speed", 35))),
+        bounce=bool(body.get("bounce", d.get("bounce", False))),
+    )
+    items = ble.add_frame_set_to_carousel(fs, play_cnt=play_cnt)
+    return jsonify({"ok": True, "added": safe, "items": items})
+
+
+@app.post("/api/carousel/clear")
+@display_route()
+def api_carousel_clear():
+    ble.clear_carousel()
+    return jsonify({"ok": True, "items": []})
+
+
 @app.post("/api/carousel/resume")
 @display_route()
 def api_carousel_resume():
