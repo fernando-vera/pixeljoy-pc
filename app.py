@@ -7,6 +7,7 @@ import re
 import socket
 import threading
 import webbrowser
+from functools import wraps
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, render_template, request
@@ -70,6 +71,25 @@ def api_error(exc: Exception, code: int = 400):
     return jsonify({"ok": False, "error": str(exc)}), code
 
 
+def display_route(*, stop_shows: bool = True, connect: bool = True):
+    """Decorator for panel display routes: yields background shows, auto-connects BLE, and formats errors."""
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            try:
+                if stop_shows:
+                    _stop_background_shows()
+                if connect:
+                    _auto_connect_if_needed()
+                return fn(*args, **kwargs)
+            except FileNotFoundError as exc:
+                return api_error(exc, 404)
+            except Exception as exc:
+                return api_error(exc, 400)
+        return wrapper
+    return decorator
+
+
 @app.get("/")
 def index():
     return render_template("index.html")
@@ -125,61 +145,43 @@ def api_disconnect():
 
 
 @app.post("/api/power")
+@display_route(stop_shows=False, connect=True)
 def api_power():
     body = request.get_json(silent=True) or {}
-    on = bool(body.get("on", True))
-    try:
-        _auto_connect_if_needed()
-        ble.power(on)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    ble.power(bool(body.get("on", True)))
+    return jsonify({"ok": True})
 
 
 @app.post("/api/brightness")
+@display_route(stop_shows=False, connect=True)
 def api_brightness():
     body = request.get_json(silent=True) or {}
-    level = int(body.get("level", 50))
-    try:
-        _auto_connect_if_needed()
-        ble.brightness(level)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    ble.brightness(int(body.get("level", 50)))
+    return jsonify({"ok": True})
 
 
 @app.post("/api/orientation")
+@display_route(stop_shows=False, connect=False)
 def api_orientation():
     body = request.get_json(silent=True) or {}
-    degrees = int(body.get("degrees", 0))
-    try:
-        deg = ble.set_orientation(degrees)
-        lw, lh = ble.logical_size()
-        return jsonify({"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh})
-    except Exception as exc:
-        return api_error(exc)
+    deg = ble.set_orientation(int(body.get("degrees", 0)))
+    lw, lh = ble.logical_size()
+    return jsonify({"ok": True, "orientation": deg, "logical_width": lw, "logical_height": lh})
 
 
 @app.post("/api/dim")
+@display_route(stop_shows=False, connect=False)
 def api_dim():
     body = request.get_json(silent=True) or {}
-    percent = int(body.get("percent", 100))
-    try:
-        pct = ble.set_dim(percent)
-        return jsonify({"ok": True, "dim": pct})
-    except Exception as exc:
-        return api_error(exc)
+    pct = ble.set_dim(int(body.get("percent", 100)))
+    return jsonify({"ok": True, "dim": pct})
 
 
 @app.post("/api/carousel/resume")
+@display_route()
 def api_carousel_resume():
-    _stop_background_shows()
-    try:
-        _auto_connect_if_needed()
-        count = ble.resume_carousel()
-        return jsonify({"ok": True, "items": count})
-    except Exception as exc:
-        return api_error(exc)
+    count = ble.resume_carousel()
+    return jsonify({"ok": True, "items": count})
 
 
 @app.post("/api/preview/text")
@@ -199,81 +201,59 @@ def api_preview_text():
 
 
 @app.post("/api/text")
+@display_route()
 def api_text():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     text = str(body.get("text", ""))
     color = parse_hex_color(body.get("color", "#00ff88"))
     use_bg = bool(body.get("use_bg", False))
     bg_color = parse_hex_color(body.get("bg_color", "#000000"), (0, 0, 0)) if use_bg else None
-    font_mode = int(body.get("font_mode", 1))
-    speed = int(body.get("speed", 50))
-    font_size = int(body.get("font_size", 11))
-    auto_fit = bool(body.get("auto_fit", False))
-    font_style = str(body.get("font_style", "pixel"))
-    try:
-        _auto_connect_if_needed()
-        ble.show_text(
-            text=text,
-            color=color,
-            bg_color=bg_color,
-            font_mode=font_mode,
-            speed=speed,
-            font_size=font_size,
-            auto_fit=auto_fit,
-            font_style=font_style,
-        )
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    ble.show_text(
+        text=text,
+        color=color,
+        bg_color=bg_color,
+        font_mode=int(body.get("font_mode", 1)),
+        speed=int(body.get("speed", 50)),
+        font_size=int(body.get("font_size", 11)),
+        auto_fit=bool(body.get("auto_fit", False)),
+        font_style=str(body.get("font_style", "pixel")),
+    )
+    return jsonify({"ok": True})
 
 
 @app.post("/api/clock")
+@display_route()
 def api_clock():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
-    style = int(body.get("style", 0))
-    h24 = bool(body.get("h24", True))
-    date = bool(body.get("date", False))
-    color = parse_hex_color(body.get("color", "#ffffff"))
-    try:
-        _auto_connect_if_needed()
-        ble.show_clock(style, h24, date, color)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    ble.show_clock(
+        int(body.get("style", 0)),
+        bool(body.get("h24", True)),
+        bool(body.get("date", False)),
+        parse_hex_color(body.get("color", "#ffffff")),
+    )
+    return jsonify({"ok": True})
 
 
 @app.post("/api/pixels")
+@display_route()
 def api_pixels():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     grid = body.get("grid")
     if not isinstance(grid, list):
-        return api_error(ValueError("Missing pixel grid"))
-    try:
-        _auto_connect_if_needed()
-        ble.show_pixels(grid)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+        raise ValueError("Missing pixel grid")
+    ble.show_pixels(grid)
+    return jsonify({"ok": True})
 
 
 @app.post("/api/animation")
+@display_route()
 def api_animation():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     frames = body.get("frames")
     if not isinstance(frames, list) or not frames:
-        return api_error(ValueError("Missing animation frames"))
-    speed = int(body.get("speed", 50))
-    bounce = bool(body.get("bounce", False))
-    try:
-        _auto_connect_if_needed()
-        ble.show_animation(frames, speed=speed, bounce=bounce)
-        return jsonify({"ok": True, "frames": len(frames)})
-    except Exception as exc:
-        return api_error(exc)
+        raise ValueError("Missing animation frames")
+    ble.show_animation(frames, speed=int(body.get("speed", 50)), bounce=bool(body.get("bounce", False)))
+    return jsonify({"ok": True, "frames": len(frames)})
 
 
 @app.post("/api/animation/export")
@@ -394,32 +374,26 @@ def api_sprite_thumb(name: str):
 
 
 @app.post("/api/sprites/<name>/send")
+@display_route()
 def api_send_sprite(name: str):
-    _stop_background_shows()
     safe = _safe_sprite_name(name)
     path = SAVED_SPRITES_DIR / f"{safe}.json"
     if not path.exists():
-        return api_error(FileNotFoundError(f"Sprite '{name}' not found"), 404)
+        raise FileNotFoundError(f"Sprite '{name}' not found")
     body = request.get_json(silent=True) or {}
-    try:
-        _auto_connect_if_needed()
-        d = json.loads(path.read_text(encoding="utf-8"))
-        frames = d.get("frames") or []
-        if not frames:
-            return api_error(ValueError("Sprite has no frames"), 400)
-        speed = int(body.get("speed", d.get("speed", 35)))
-        bounce = bool(body.get("bounce", d.get("bounce", False)))
-        fs = grids_to_frame_set(
-            frames,
-            int(d.get("width", 64)),
-            int(d.get("height", 16)),
-            speed=speed,
-            bounce=bounce,
-        )
-        ble.run(ble._send_frame_set(fs, colors=64), timeout=35.0)
-        return jsonify({"ok": True, "name": safe, "preview": fs.to_preview_payload()})
-    except Exception as exc:
-        return api_error(exc)
+    d = json.loads(path.read_text(encoding="utf-8"))
+    frames = d.get("frames") or []
+    if not frames:
+        raise ValueError("Sprite has no frames")
+    fs = grids_to_frame_set(
+        frames,
+        int(d.get("width", 64)),
+        int(d.get("height", 16)),
+        speed=int(body.get("speed", d.get("speed", 35))),
+        bounce=bool(body.get("bounce", d.get("bounce", False))),
+    )
+    ble.run(ble._send_frame_set(fs, colors=64), timeout=35.0)
+    return jsonify({"ok": True, "name": safe, "preview": fs.to_preview_payload()})
 
 
 @app.post("/api/sprites")
@@ -466,39 +440,30 @@ def api_delete_sprite(name: str):
 
 
 @app.post("/api/image")
+@display_route()
 def api_image():
-    _stop_background_shows()
     if "file" not in request.files:
-        return api_error(ValueError("Missing image file"))
+        raise ValueError("Missing image file")
     f = request.files["file"]
-    fit = request.form.get("fit", "contain")
-    try:
-        _auto_connect_if_needed()
-        ble.show_image(f.read(), f.filename or "img.png", fit)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    ble.show_image(f.read(), f.filename or "img.png", request.form.get("fit", "contain"))
+    return jsonify({"ok": True})
 
 
 @app.post("/api/image-pan")
+@display_route()
 def api_image_pan():
-    _stop_background_shows()
     if "file" not in request.files:
-        return api_error(ValueError("Missing image file"))
+        raise ValueError("Missing image file")
     f = request.files["file"]
-    try:
-        _auto_connect_if_needed()
-        start_rect = tuple(float(v) for v in json.loads(request.form["start_rect"]))
-        end_rect = tuple(float(v) for v in json.loads(request.form["end_rect"]))
-        if len(start_rect) != 4 or len(end_rect) != 4:
-            raise ValueError("start_rect and end_rect must have 4 numbers [x, y, w, h]")
-        steps = int(request.form.get("steps", 20))
-        bounce = request.form.get("bounce", "true").lower() in ("1", "true", "yes")
-        speed = int(request.form.get("speed", 45))
-        ble.show_pan_gif(f.read(), start_rect, end_rect, steps=steps, bounce=bounce, speed=speed)
-        return jsonify({"ok": True})
-    except Exception as exc:
-        return api_error(exc)
+    start_rect = tuple(float(v) for v in json.loads(request.form["start_rect"]))
+    end_rect = tuple(float(v) for v in json.loads(request.form["end_rect"]))
+    if len(start_rect) != 4 or len(end_rect) != 4:
+        raise ValueError("start_rect and end_rect must have 4 numbers [x, y, w, h]")
+    steps = int(request.form.get("steps", 20))
+    bounce = request.form.get("bounce", "true").lower() in ("1", "true", "yes")
+    speed = int(request.form.get("speed", 45))
+    ble.show_pan_gif(f.read(), start_rect, end_rect, steps=steps, bounce=bounce, speed=speed)
+    return jsonify({"ok": True})
 
 
 # --- Preset Animations ---
@@ -535,19 +500,15 @@ def api_preview_preset():
 
 
 @app.post("/api/preset")
+@display_route()
 def api_send_preset():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
     preset_id = str(body.get("preset_id", "matrix"))
     speed = int(body.get("speed", 50))
-    try:
-        _auto_connect_if_needed()
-        lw, lh = ble.logical_size()
-        fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
-        ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
-        return jsonify({"ok": True, "preset_id": preset_id})
-    except Exception as exc:
-        return api_error(exc)
+    lw, lh = ble.logical_size()
+    fs = PresetEffectFactory.get(preset_id).render(lw, lh, speed=speed)
+    ble.run(ble._send_frame_set(fs, colors=64), timeout=30.0)
+    return jsonify({"ok": True, "preset_id": preset_id})
 
 
 # --- Timer & Stopwatch ---
@@ -597,16 +558,11 @@ def api_scene_status():
 
 
 @app.post("/api/scene/play")
+@display_route(stop_shows=True, connect=False)
 def api_scene_play():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
-    items = body.get("items") or []
-    loop = bool(body.get("loop", True))
-    try:
-        st = scene_player.play(items, loop=loop)
-        return jsonify({"ok": True, **st})
-    except Exception as exc:
-        return api_error(exc)
+    st = scene_player.play(body.get("items") or [], loop=bool(body.get("loop", True)))
+    return jsonify({"ok": True, **st})
 
 
 @app.post("/api/scene/stop")
@@ -634,20 +590,16 @@ def api_preview_scoreboard():
 
 
 @app.post("/api/scoreboard")
+@display_route()
 def api_scoreboard():
-    _stop_background_shows()
     body = request.get_json(silent=True) or {}
-    try:
-        _auto_connect_if_needed()
-        fs = ble.show_scoreboard(
-            int(body.get("left", 0)),
-            int(body.get("right", 0)),
-            parse_hex_color(body.get("left_color", "#38bdf8")),
-            parse_hex_color(body.get("right_color", "#ff4da6")),
-        )
-        return jsonify({"ok": True, **fs.to_preview_payload()})
-    except Exception as exc:
-        return api_error(exc)
+    fs = ble.show_scoreboard(
+        int(body.get("left", 0)),
+        int(body.get("right", 0)),
+        parse_hex_color(body.get("left_color", "#38bdf8")),
+        parse_hex_color(body.get("right_color", "#ff4da6")),
+    )
+    return jsonify({"ok": True, **fs.to_preview_payload()})
 
 
 @app.post("/api/audio/start")
